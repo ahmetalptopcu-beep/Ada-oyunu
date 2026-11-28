@@ -1,0 +1,4321 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Tropik Ada Hayatta Kalma</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap');
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      touch-action: none;
+      font-family: 'Inter', sans-serif;
+      background: #0284c7;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Scrollable craft list so all recipes fit cleanly even on compact screens */
+    .craft-scroll {
+      max-height: 56vh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+    }
+
+    /* Scrollable start overlay so Başla stays accessible on landscape or short screens */
+    .start-scroll {
+      max-height: 100dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+    }
+
+    .joystick-base {
+      position: relative;
+      width: 116px;
+      height: 116px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.34);
+      border: 2px solid rgba(255, 255, 255, 0.34);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+      touch-action: none;
+    }
+
+    .joystick-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48px;
+      height: 48px;
+      margin-left: -24px;
+      margin-top: -24px;
+      border-radius: 9999px;
+      background: linear-gradient(145deg, #ffffff, #e2e8f0);
+      border: 2px solid rgba(15, 23, 42, 0.22);
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3);
+      transform: translate(0px, 0px);
+      pointer-events: none;
+    }
+
+    .action-btn {
+      border-radius: 9999px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      box-shadow: 0 10px 20px rgba(0, 0, 0, 0.28), inset 0 2px 3px rgba(255, 255, 255, 0.42);
+      border: 2px solid rgba(255, 255, 255, 0.42);
+      transition: transform 0.08s ease, filter 0.12s ease, opacity 0.15s ease;
+      touch-action: none;
+    }
+
+    .action-btn:active {
+      transform: scale(0.92);
+      filter: brightness(1.08);
+    }
+
+    @keyframes pulseReady {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+
+    .pulse-ready {
+      animation: pulseReady 1.2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Safe Fallback Banner if WebGL or Three.js fails to initialize -->
+  <div id="fallback-banner" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 text-white">
+    <div class="max-w-md w-full rounded-3xl bg-slate-900 border border-white/20 p-6 text-center shadow-2xl">
+      <div class="text-3xl mb-2">🏝️</div>
+      <h2 class="text-lg font-black mb-2">3D Grafik Motoru Başlatılamadı</h2>
+      <p id="fallback-reason" class="text-xs text-slate-300 mb-4">
+        WebGL veya 3D kütüphanesi yüklenemedi. Sayfayı yenileyip tekrar deneyebilirsin.
+      </p>
+      <button
+        id="btn-retry-page"
+        type="button"
+        class="px-5 py-2.5 rounded-2xl bg-emerald-400 text-slate-950 font-black text-xs"
+      >
+        Yeniden Dene
+      </button>
+    </div>
+  </div>
+
+  <!-- Start Screen Overlay (Scrollable on landscape / short screens so Başla is always reachable) -->
+  <div id="start-screen" class="start-scroll fixed inset-0 z-30 flex items-start sm:items-center justify-center p-3 sm:p-5 bg-slate-950/55 backdrop-blur-sm">
+    <div class="w-full max-w-sm my-auto rounded-3xl bg-slate-900/92 border border-white/20 p-4 sm:p-6 text-white shadow-2xl">
+      <div class="text-center mb-3 sm:mb-4">
+        <div class="inline-flex items-center justify-center w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 text-xl sm:text-2xl font-black shadow-lg mb-2">
+          🏝️
+        </div>
+        <h1 class="text-lg sm:text-2xl font-black tracking-tight text-white">Tropik Ada Hayatta Kalma</h1>
+      </div>
+
+      <div class="mb-3">
+        <label for="player-name-input" class="block text-[11px] font-bold uppercase tracking-wider text-amber-200 mb-1">
+          Adın
+        </label>
+        <input
+          id="player-name-input"
+          type="text"
+          maxlength="18"
+          placeholder="Adını yaz..."
+          class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-800/90 border border-white/25 text-white placeholder-slate-400 text-sm font-semibold focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30"
+        />
+      </div>
+
+      <!-- 4-Digit Random Room Code Box (Oda Kur / Bağlan) -->
+      <div class="mb-3 p-3 rounded-2xl bg-slate-800/85 border border-cyan-300/25">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <label for="room-code-input" class="text-xs font-extrabold text-cyan-200">
+            Online Oda Kodu
+          </label>
+          <span id="room-status-badge" class="text-[11px] font-bold text-slate-300">Tek Başına</span>
+        </div>
+
+        <div id="created-code-banner" class="hidden mb-2 px-3 py-1.5 rounded-xl bg-emerald-950/75 border border-emerald-400/40 flex items-center justify-between gap-2">
+          <div class="text-[11px] text-emerald-100">
+            Oda Kodun: <strong id="created-code-value" class="text-sm font-black tracking-widest text-amber-300">----</strong>
+          </div>
+          <button
+            id="btn-copy-code"
+            type="button"
+            class="px-2 py-0.5 rounded-lg bg-emerald-400/20 hover:bg-emerald-400/35 text-emerald-200 text-[11px] font-extrabold transition"
+          >
+            Kopyala
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <button
+            id="btn-room-create"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition shrink-0"
+          >
+            Oda Kur
+          </button>
+          <input
+            id="room-code-input"
+            type="text"
+            inputmode="numeric"
+            maxlength="4"
+            placeholder="4 hane"
+            class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-slate-900 border border-white/20 text-white placeholder-slate-500 text-sm font-black tracking-widest text-center focus:outline-none focus:border-cyan-400"
+          />
+          <button
+            id="btn-room-connect"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs transition shrink-0"
+          >
+            Bağlan
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode Selection: 1 Kişilik / 2 Kişilik -->
+      <div class="mb-3.5 p-2.5 sm:p-3 rounded-2xl bg-slate-800/80 border border-white/15">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-extrabold text-white">Oyuncu Modu</div>
+            <div id="mode-hint-text" class="text-[11px] text-slate-300">WASD / Ok + Boşluk / J / E</div>
+          </div>
+          <button
+            id="btn-mode-toggle"
+            type="button"
+            class="px-3.5 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs transition"
+          >
+            1 Kişilik
+          </button>
+        </div>
+
+        <div id="coop-options" class="hidden mt-2.5 pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+          <input
+            id="player2-name-input"
+            type="text"
+            maxlength="14"
+            value="2. Oyuncu"
+            class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-white/20 text-xs text-white font-bold focus:outline-none focus:border-cyan-400"
+          />
+          <button
+            id="btn-p2-assist"
+            type="button"
+            class="px-2.5 py-1.5 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/40 text-cyan-200 border border-cyan-300/35 text-[11px] font-extrabold transition shrink-0"
+          >
+            Takip: Açık
+          </button>
+        </div>
+      </div>
+
+      <button
+        id="btn-start-game"
+        type="button"
+        class="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:brightness-105 active:scale-[0.99] text-slate-950 font-black text-base shadow-lg transition"
+      >
+        Başla
+      </button>
+    </div>
+  </div>
+
+  <!-- Top HUD -->
+  <div id="game-hud" class="hidden pointer-events-none fixed top-0 left-0 right-0 z-20 p-3 sm:p-4">
+    <div class="flex items-start justify-between gap-2 max-w-6xl w-full mx-auto">
+      <div class="pointer-events-auto flex flex-col gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-craft-toggle"
+            type="button"
+            class="px-4 py-2 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 hover:brightness-105 active:scale-95 text-slate-950 font-black text-xs sm:text-sm shadow-lg border border-amber-200/70 flex items-center gap-1.5 transition"
+          >
+            <span>⚒️</span>
+            <span>Craft</span>
+          </button>
+
+          <div class="bg-slate-900/78 backdrop-blur-md text-white border border-white/20 px-3 py-2 rounded-2xl text-xs sm:text-sm font-extrabold shadow-lg flex items-center gap-1.5">
+            <span>🪵</span>
+            <span>Odun:</span>
+            <span id="wood-count-text" class="text-emerald-300">0</span>
+          </div>
+
+          <div class="bg-slate-900/78 backdrop-blur-md text-white border border-white/20 px-3 py-2 rounded-2xl text-xs sm:text-sm font-bold shadow-lg flex items-center gap-1.5">
+            <span>🍗</span>
+            <span id="raw-meat-text" class="text-rose-200">0</span>
+            <span class="text-white/40">/</span>
+            <span>🍖</span>
+            <span id="cooked-meat-text" class="text-amber-300">0</span>
+          </div>
+
+          <div class="bg-slate-900/78 backdrop-blur-md text-white border border-white/20 px-3 py-2 rounded-2xl text-xs sm:text-sm font-bold shadow-lg flex items-center gap-1.5">
+            <span id="equip-icon">✋</span>
+            <span id="equip-status-text" class="text-amber-200">0/2 Balta</span>
+          </div>
+
+          <div class="bg-slate-900/78 backdrop-blur-md text-white border border-white/20 px-3 py-2 rounded-2xl text-xs sm:text-sm font-extrabold shadow-lg flex items-center gap-1.5">
+            <span id="time-phase-icon">☀️</span>
+            <span id="time-phase-text" class="text-sky-200">Gündüz</span>
+          </div>
+        </div>
+
+        <!-- Hunger Bar -->
+        <div class="bg-slate-900/80 backdrop-blur-md border border-white/20 px-3 py-1.5 rounded-2xl shadow-lg flex items-center gap-2 w-52 sm:w-60">
+          <span class="text-xs font-extrabold text-amber-200 shrink-0">Açlık</span>
+          <div class="flex-1 h-2.5 rounded-full bg-slate-800 overflow-hidden border border-white/10">
+            <div
+              id="hunger-bar-fill"
+              class="h-full rounded-full bg-gradient-to-r from-amber-500 to-lime-400 transition-all duration-200"
+              style="width: 100%;"
+            ></div>
+          </div>
+          <span id="hunger-value-text" class="text-[11px] font-black text-white w-8 text-right shrink-0">100%</span>
+        </div>
+
+        <!-- Night Cold / Freezing Bar -->
+        <div id="cold-bar-row" class="bg-slate-900/80 backdrop-blur-md border border-cyan-300/25 px-3 py-1.5 rounded-2xl shadow-lg flex items-center gap-2 w-52 sm:w-60">
+          <span id="cold-label-text" class="text-xs font-extrabold text-cyan-200 shrink-0">Soğuk</span>
+          <div class="flex-1 h-2.5 rounded-full bg-slate-800 overflow-hidden border border-white/10">
+            <div
+              id="cold-bar-fill"
+              class="h-full rounded-full bg-gradient-to-r from-sky-400 via-cyan-300 to-indigo-400 transition-all duration-200"
+              style="width: 0%;"
+            ></div>
+          </div>
+          <span id="cold-value-text" class="text-[11px] font-black text-cyan-100 w-8 text-right shrink-0">0%</span>
+        </div>
+      </div>
+
+      <button
+        id="btn-sound-toggle"
+        type="button"
+        class="pointer-events-auto w-10 h-10 rounded-2xl bg-slate-900/75 hover:bg-slate-900/90 backdrop-blur-md text-white border border-white/20 shadow-lg flex items-center justify-center text-base transition shrink-0"
+        aria-label="Deniz Sesi"
+      >
+        🌊
+      </button>
+    </div>
+  </div>
+
+  <!-- Scrollable Craft Menu -->
+  <div id="craft-modal" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-3xl bg-slate-900/95 border border-white/20 p-5 sm:p-6 text-white shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">⚒️</span>
+          <h2 class="text-lg sm:text-xl font-black">Craft</h2>
+        </div>
+        <button
+          id="btn-close-craft"
+          type="button"
+          class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm font-bold"
+          aria-label="Kapat"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div class="mb-3 px-3.5 py-2 rounded-2xl bg-emerald-950/60 border border-emerald-400/30 flex items-center justify-between text-xs sm:text-sm font-bold">
+        <span>Odun:</span>
+        <span id="craft-wood-display" class="text-emerald-300 font-black">0 Odun</span>
+      </div>
+
+      <div class="craft-scroll space-y-2.5 pr-1">
+        <!-- Mızrak: 12 Odun -->
+        <div class="p-3 rounded-2xl bg-slate-800/85 border border-white/10 flex items-center justify-between gap-3">
+          <div class="font-extrabold text-sm flex items-center gap-2">
+            <span>🗡️</span>
+            <span>Mızrak</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-300/30">12 Odun</span>
+          </div>
+          <button
+            id="btn-craft-spear"
+            type="button"
+            class="shrink-0 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:pointer-events-none text-slate-950 font-black text-xs transition"
+          >
+            Yap
+          </button>
+        </div>
+
+        <!-- Kamp Ateşi: 20 Odun -->
+        <div class="p-3 rounded-2xl bg-slate-800/85 border border-white/10 flex items-center justify-between gap-3">
+          <div class="font-extrabold text-sm flex items-center gap-2">
+            <span>🏕️</span>
+            <span>Kamp Ateşi</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-300/30">20 Odun</span>
+          </div>
+          <button
+            id="btn-craft-campfire"
+            type="button"
+            class="shrink-0 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:pointer-events-none text-slate-950 font-black text-xs transition"
+          >
+            Yap
+          </button>
+        </div>
+
+        <!-- Tekne: 100 Odun -->
+        <div class="p-3 rounded-2xl bg-slate-800/85 border border-cyan-400/25 flex items-center justify-between gap-3">
+          <div class="font-extrabold text-sm flex items-center gap-2">
+            <span>⛵</span>
+            <span>Tekne</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-200 border border-cyan-300/35">100 Odun</span>
+          </div>
+          <button
+            id="btn-craft-boat"
+            type="button"
+            class="shrink-0 px-3.5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 disabled:pointer-events-none text-slate-950 font-black text-xs transition"
+          >
+            Yap
+          </button>
+        </div>
+
+        <!-- Kulübe: 200 Odun -->
+        <div class="p-3 rounded-2xl bg-slate-800/85 border border-amber-400/30 flex items-center justify-between gap-3">
+          <div class="font-extrabold text-sm flex items-center gap-2">
+            <span>🏠</span>
+            <span>Kulübe</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/35">200 Odun</span>
+          </div>
+          <button
+            id="btn-craft-cabin"
+            type="button"
+            class="shrink-0 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 disabled:pointer-events-none text-slate-950 font-black text-xs transition"
+          >
+            Yap
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Freeze / Respawn Modal -->
+  <div id="freeze-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="w-full max-w-sm rounded-3xl bg-slate-900/95 border border-cyan-300/35 p-6 text-white shadow-2xl text-center">
+      <div class="text-3xl mb-2">❄️</div>
+      <h2 class="text-xl font-black text-cyan-200 mb-2">Soğuktan Dondun</h2>
+      <p class="text-xs text-slate-300 mb-5">
+        Geceleri dışarıda kalmak donmaya yol açar. 200 oduna Kulübe yapıp geniş kapıdan içine girerek ısınabilirsin.
+      </p>
+      <button
+        id="btn-respawn-freeze"
+        type="button"
+        class="w-full py-3 rounded-2xl bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-black text-sm shadow-lg transition"
+      >
+        Yeniden Doğ
+      </button>
+    </div>
+  </div>
+
+  <!-- Proximity Interaction Badge -->
+  <div class="pointer-events-none fixed bottom-32 left-0 right-0 z-20 flex justify-center px-4">
+    <div id="prompt-badge" class="opacity-0 translate-y-2 transition-all duration-150 bg-slate-900/88 backdrop-blur-md text-amber-100 border border-amber-300/60 px-4 py-1.5 rounded-full text-xs font-extrabold shadow-xl flex items-center gap-2">
+      <span id="prompt-icon">✋</span>
+      <span id="prompt-text">Etkileşim</span>
+    </div>
+  </div>
+
+  <!-- Short Status Toast -->
+  <div class="pointer-events-none fixed top-28 left-0 right-0 z-30 flex justify-center px-4">
+    <div id="toast-box" class="opacity-0 -translate-y-2 bg-slate-900/90 backdrop-blur-md text-white border border-white/25 px-4 py-1.5 rounded-full text-xs font-bold shadow-xl transition-all duration-200">
+      Hazır
+    </div>
+  </div>
+
+  <!-- Bottom Controls: Left Joystick & Right Action Buttons + Compact Değiştir Button -->
+  <div id="game-controls" class="hidden fixed bottom-0 left-0 right-0 z-20 p-3 sm:p-5 flex items-end justify-between gap-3 pointer-events-none">
+    <div class="pointer-events-auto">
+      <div id="joystick-base" class="joystick-base">
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+    </div>
+
+    <div class="pointer-events-auto flex items-end gap-2">
+      <button
+        id="btn-switch-tool"
+        type="button"
+        class="px-2.5 py-1.5 mb-1 rounded-xl bg-slate-900/82 hover:bg-slate-800/95 active:scale-95 text-amber-200 border border-amber-300/45 shadow-md text-[11px] font-extrabold tracking-tight flex items-center gap-1 transition touch-action-none"
+        aria-label="Değiştir"
+      >
+        <span>🔄</span>
+        <span>Değiştir</span>
+      </button>
+
+      <button
+        id="btn-jump"
+        type="button"
+        class="action-btn w-12 h-12 sm:w-14 sm:h-14 px-2 py-2 bg-gradient-to-br from-sky-400 to-blue-600 text-white flex flex-col items-center justify-center leading-tight"
+        aria-label="Zıpla"
+      >
+        <span class="text-base">⬆️</span>
+        <span class="text-[10px] font-extrabold">ZIPLA</span>
+      </button>
+
+      <button
+        id="btn-interact"
+        type="button"
+        class="action-btn w-12 h-12 sm:w-14 sm:h-14 px-2 py-2 bg-gradient-to-br from-amber-400 to-orange-600 text-white flex flex-col items-center justify-center leading-tight opacity-75"
+        aria-label="Etkileşim"
+      >
+        <span class="text-base">✋</span>
+        <span class="text-[10px] font-extrabold">AL</span>
+      </button>
+
+      <button
+        id="btn-attack"
+        type="button"
+        class="action-btn w-14 h-14 sm:w-16 sm:h-16 px-3 py-2 bg-gradient-to-br from-emerald-500 to-teal-700 text-white flex flex-col items-center justify-center leading-tight"
+        aria-label="Vur"
+      >
+        <span class="text-xl">🪓</span>
+        <span class="text-[10px] font-black">VUR</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. DOM REFERENCES & NON-BLOCKING STARTUP GUARD
+      // =========================================================================
+      const canvas = document.getElementById('game-canvas');
+      const fallbackBanner = document.getElementById('fallback-banner');
+      const fallbackReason = document.getElementById('fallback-reason');
+      const btnRetryPage = document.getElementById('btn-retry-page');
+
+      const startScreen = document.getElementById('start-screen');
+      const playerNameInput = document.getElementById('player-name-input');
+      const roomCodeInput = document.getElementById('room-code-input');
+      const roomStatusBadge = document.getElementById('room-status-badge');
+      const createdCodeBanner = document.getElementById('created-code-banner');
+      const createdCodeValue = document.getElementById('created-code-value');
+      const btnCopyCode = document.getElementById('btn-copy-code');
+      const btnRoomCreate = document.getElementById('btn-room-create');
+      const btnRoomConnect = document.getElementById('btn-room-connect');
+      const btnModeToggle = document.getElementById('btn-mode-toggle');
+      const modeHintText = document.getElementById('mode-hint-text');
+      const coopOptions = document.getElementById('coop-options');
+      const player2NameInput = document.getElementById('player2-name-input');
+      const btnP2Assist = document.getElementById('btn-p2-assist');
+      const btnStartGame = document.getElementById('btn-start-game');
+
+      const gameHud = document.getElementById('game-hud');
+      const gameControls = document.getElementById('game-controls');
+      const btnSoundToggle = document.getElementById('btn-sound-toggle');
+
+      const craftModal = document.getElementById('craft-modal');
+      const btnCraftToggle = document.getElementById('btn-craft-toggle');
+      const btnCloseCraft = document.getElementById('btn-close-craft');
+      const craftWoodDisplay = document.getElementById('craft-wood-display');
+      const btnCraftSpear = document.getElementById('btn-craft-spear');
+      const btnCraftCampfire = document.getElementById('btn-craft-campfire');
+      const btnCraftBoat = document.getElementById('btn-craft-boat');
+      const btnCraftCabin = document.getElementById('btn-craft-cabin');
+
+      const freezeModal = document.getElementById('freeze-modal');
+      const btnRespawnFreeze = document.getElementById('btn-respawn-freeze');
+
+      const hudWoodText = document.getElementById('wood-count-text');
+      const rawMeatText = document.getElementById('raw-meat-text');
+      const cookedMeatText = document.getElementById('cooked-meat-text');
+      const equipIcon = document.getElementById('equip-icon');
+      const equipStatusText = document.getElementById('equip-status-text');
+      const timePhaseIcon = document.getElementById('time-phase-icon');
+      const timePhaseText = document.getElementById('time-phase-text');
+      const hungerBarFill = document.getElementById('hunger-bar-fill');
+      const hungerValueText = document.getElementById('hunger-value-text');
+      const coldBarRow = document.getElementById('cold-bar-row');
+      const coldLabelText = document.getElementById('cold-label-text');
+      const coldBarFill = document.getElementById('cold-bar-fill');
+      const coldValueText = document.getElementById('cold-value-text');
+
+      const promptBadge = document.getElementById('prompt-badge');
+      const promptIcon = document.getElementById('prompt-icon');
+      const promptText = document.getElementById('prompt-text');
+      const toastBox = document.getElementById('toast-box');
+
+      const joystickBase = document.getElementById('joystick-base');
+      const joystickKnob = document.getElementById('joystick-knob');
+      const btnSwitchTool = document.getElementById('btn-switch-tool');
+      const btnJump = document.getElementById('btn-jump');
+      const btnInteract = document.getElementById('btn-interact');
+      const btnAttack = document.getElementById('btn-attack');
+
+      if (btnRetryPage) {
+        btnRetryPage.addEventListener('click', function () {
+          window.location.reload();
+        });
+      }
+
+      function showFatalFallback(reasonMsg) {
+        try {
+          if (fallbackReason && reasonMsg) fallbackReason.textContent = reasonMsg;
+          if (fallbackBanner) fallbackBanner.classList.remove('hidden');
+        } catch (_) {}
+      }
+
+      window.addEventListener('error', function (ev) {
+        if (ev && ev.message && ev.message.indexOf('Peer') !== -1) {
+          return;
+        }
+      });
+
+      if (typeof window.THREE === 'undefined') {
+        showFatalFallback('Three.js kütüphanesi yüklenemedi. İnternet bağlantısını kontrol edip tekrar dene.');
+        return;
+      }
+
+      // =========================================================================
+      // 2. WORLD CONSTANTS & GAME STATE
+      // =========================================================================
+      const ISLAND_1 = { x: 0, z: 0, radius: 16.2, seed: 0.8, grassHex: 0x22c55e, isZombie: false };
+      const ISLAND_2 = { x: 0, z: 45.0, radius: 16.6, seed: 2.7, grassHex: 0x16a34a, isZombie: false };
+
+      const DISTANT_ISLANDS = [
+        { x: -136, z: 22, radius: 19.5, seed: 4.1, grassHex: 0x22c55e, lidHex: 0xeab308, isZombie: false },
+        { x: 140, z: 30, radius: 20.0, seed: 5.6, grassHex: 0x16a34a, lidHex: 0x38bdf8, isZombie: false },
+        { x: -18, z: 188, radius: 21.0, seed: 7.2, grassHex: 0x22c55e, lidHex: 0xf43f5e, isZombie: false },
+        { x: 128, z: 175, radius: 20.5, seed: 8.9, grassHex: 0x16a34a, lidHex: 0xa855f7, isZombie: false }
+      ];
+
+      const ZOMBIE_ISLAND = {
+        x: -245,
+        z: 245,
+        radius: 23.0,
+        seed: 11.4,
+        grassHex: 0x4d7c0f,
+        lidHex: 0x10b981,
+        isZombie: true
+      };
+
+      const ALL_ISLANDS = [ISLAND_1, ISLAND_2].concat(DISTANT_ISLANDS).concat([ZOMBIE_ISLAND]);
+
+      const BRIDGE = {
+        x: 0,
+        zStart: 14.0,
+        zEnd: 30.2,
+        halfWidth: 2.1,
+        deckY: 1.58
+      };
+
+      const CRAFT_COSTS = {
+        spear: 12,
+        campfire: 20,
+        boat: 100,
+        cabin: 200
+      };
+
+      const DAY_NIGHT_CYCLE_DURATION = 300.0; // 5-minute smooth day-night cycle
+      const REGROW_DURATION = 15.0; // 15-second palm tree regrowth
+      const HUNGER_DRAIN_PER_SEC = 0.14; // Slowed hunger drain
+      const COOKED_HUNGER_RESTORE = 35;
+      const NIGHT_COLD_GAIN_PER_SEC = 4.2;
+      const WARMTH_RECOVERY_PER_SEC = 16.0;
+
+      const gameState = {
+        started: false,
+        craftOpen: false,
+        frozenDead: false,
+        coopMode: false,
+        p2FollowAssist: true,
+        roomCode: '',
+        netConnected: false,
+        playerName: 'Kaşif',
+        p2Name: '2. Oyuncu',
+        cycleTime: 50.0,
+        isNight: false,
+        insideCabin: false,
+        nearWarmCampfire: false,
+        cold: 0,
+        maxCold: 100,
+        axesCollected: 0,
+        hasAxe: false,
+        hasAdvancedAxe: false,
+        hasSpear: false,
+        hasFishingRod: false,
+        activeHandItem: 'none', // 'none' | 'axe' | 'advancedAxe' | 'spear' | 'fishingRod'
+        woodCount: 0,
+        rawMeat: 0,
+        cookedMeat: 0,
+        hunger: 100,
+        maxHunger: 100,
+        inBoat: false,
+        boatYaw: Math.PI * 0.5,
+        boatSpeed: 0,
+        playerPos: new THREE.Vector3(0, 1.5, 4.5),
+        playerVelY: 0,
+        isGrounded: true,
+        playerYaw: Math.PI,
+        p2Pos: new THREE.Vector3(1.5, 1.5, 4.5),
+        p2VelY: 0,
+        p2Grounded: true,
+        p2Yaw: Math.PI,
+        p2WalkCycle: 0,
+        p2SwingTimer: 0,
+        p2HasHit: false,
+        p2Keys: { forward: false, backward: false, left: false, right: false },
+        moveSpeed: 8.2,
+        jumpSpeed: 9.0,
+        gravity: 22.0,
+        camYaw: 0,
+        camPitch: 0.42,
+        camDistance: 9.8,
+        walkCycle: 0,
+        swingTimer: 0,
+        swingDuration: 0.32,
+        hasHitDuringSwing: false,
+        keys: { forward: false, backward: false, left: false, right: false },
+        joystickVec: { x: 0, y: 0 },
+        joystickActive: false,
+        joystickTouchId: null,
+        orbitTouchActive: false,
+        orbitTouchId: null,
+        lastOrbitPos: { x: 0, y: 0 },
+        isMouseOrbiting: false,
+        lastMousePos: { x: 0, y: 0 },
+        nearbyAxe: null,
+        nearbyTree: null,
+        nearbyChicken: null,
+        nearbyZombie: null,
+        nearbyMeatDrop: null,
+        nearbyCampfire: null,
+        nearbyBoat: null,
+        nearbyChest: null
+      };
+
+      let simTime = 0;
+
+      // =========================================================================
+      // 3. WEB AUDIO OCEAN WAVES & SOUND EFFECTS
+      // =========================================================================
+      const audioSys = {
+        ctx: null,
+        masterGain: null,
+        waveGain: null,
+        muted: false,
+        startedAmbience: false,
+
+        ensure() {
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (!AudioCtx) return null;
+              this.ctx = new AudioCtx();
+              this.masterGain = this.ctx.createGain();
+              this.masterGain.gain.value = this.muted ? 0 : 1;
+              this.masterGain.connect(this.ctx.destination);
+            }
+            if (this.ctx.state === 'suspended') {
+              this.ctx.resume().catch(function () {});
+            }
+            return this.ctx;
+          } catch (_) {
+            return null;
+          }
+        },
+
+        startOceanAmbience() {
+          try {
+            const ctx = this.ensure();
+            if (!ctx || !this.masterGain || this.startedAmbience) return;
+            this.startedAmbience = true;
+
+            const sampleRate = ctx.sampleRate;
+            const length = sampleRate * 4;
+            const buffer = ctx.createBuffer(1, length, sampleRate);
+            const data = buffer.getChannelData(0);
+
+            let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+            for (let i = 0; i < length; i++) {
+              const white = Math.random() * 2 - 1;
+              b0 = 0.99886 * b0 + white * 0.0555179;
+              b1 = 0.99332 * b1 + white * 0.0750759;
+              b2 = 0.96900 * b2 + white * 0.1538520;
+              b3 = 0.86650 * b3 + white * 0.3104856;
+              b4 = 0.55000 * b4 + white * 0.5329522;
+              b5 = -0.7616 * b5 - white * 0.0168980;
+              data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.04;
+              b6 = white * 0.115926;
+            }
+
+            const noiseSrc = ctx.createBufferSource();
+            noiseSrc.buffer = buffer;
+            noiseSrc.loop = true;
+
+            const lpFilter = ctx.createBiquadFilter();
+            lpFilter.type = 'lowpass';
+            lpFilter.frequency.value = 340;
+            lpFilter.Q.value = 0.6;
+
+            this.waveGain = ctx.createGain();
+            this.waveGain.gain.value = 0.24;
+
+            const lfo = ctx.createOscillator();
+            lfo.type = 'sine';
+            lfo.frequency.value = 0.11;
+
+            const lfoDepth = ctx.createGain();
+            lfoDepth.gain.value = 0.12;
+
+            lfo.connect(lfoDepth);
+            lfoDepth.connect(this.waveGain.gain);
+
+            noiseSrc.connect(lpFilter);
+            lpFilter.connect(this.waveGain);
+            this.waveGain.connect(this.masterGain);
+
+            noiseSrc.start();
+            lfo.start();
+          } catch (_) {}
+        },
+
+        toggleMute() {
+          try {
+            this.ensure();
+            this.muted = !this.muted;
+            if (this.masterGain && this.ctx) {
+              this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx.currentTime, 0.06);
+            }
+            btnSoundToggle.textContent = this.muted ? '🔇' : '🌊';
+          } catch (_) {}
+        },
+
+        playTone(freqStart, freqEnd, type, duration, peakGain) {
+          try {
+            const ctx = this.ensure();
+            if (!ctx || !this.masterGain) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freqStart, now);
+            if (freqEnd) {
+              osc.frequency.exponentialRampToValueAtTime(freqEnd, now + duration);
+            }
+            gain.gain.setValueAtTime(peakGain, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.01);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + duration + 0.02);
+          } catch (_) {}
+        },
+
+        playPickup() {
+          this.playTone(460, 860, 'triangle', 0.13, 0.14);
+        },
+
+        playSwitch() {
+          this.playTone(520, 720, 'sine', 0.07, 0.1);
+        },
+
+        playJump() {
+          this.playTone(210, 400, 'sine', 0.11, 0.09);
+        },
+
+        playChop(broken) {
+          this.playTone(broken ? 145 : 205, 48, 'sawtooth', broken ? 0.24 : 0.11, broken ? 0.2 : 0.13);
+        },
+
+        playCraft() {
+          [523.25, 659.25, 783.99].forEach(function (freq, idx) {
+            setTimeout(function () {
+              audioSys.playTone(freq, freq * 1.03, 'sine', 0.15, 0.11);
+            }, idx * 65);
+          });
+        },
+
+        playChestOpen(isPoison) {
+          const notes = isPoison ? [311.13, 277.18, 233.08, 185.0] : [440, 554.37, 659.25, 880];
+          notes.forEach(function (freq, idx) {
+            setTimeout(function () {
+              audioSys.playTone(freq, freq * (isPoison ? 0.92 : 1.05), isPoison ? 'sawtooth' : 'triangle', 0.18, 0.11);
+            }, idx * 60);
+          });
+        },
+
+        playCook() {
+          this.playTone(620, 980, 'triangle', 0.18, 0.12);
+        },
+
+        playEat() {
+          this.playTone(330, 440, 'triangle', 0.08, 0.13);
+          setTimeout(function () {
+            audioSys.playTone(440, 550, 'triangle', 0.08, 0.13);
+          }, 80);
+        }
+      };
+
+      // =========================================================================
+      // 4. THREE.JS SCENE, LIGHTING & OCEAN SETUP
+      // =========================================================================
+      let scene, camera, renderer, hemiLight, sunLight, oceanGeo, oceanPosAttr, oceanBaseY, oceanColors;
+      const cWaterBase = new THREE.Color(0x0284c7);
+      const cWaterCrest = new THREE.Color(0x7dd3fc);
+      const tmpWaterCol = new THREE.Color();
+
+      try {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x67d2f5);
+        scene.fog = new THREE.FogExp2(0x9ce8ff, 0.00105);
+
+        camera = new THREE.PerspectiveCamera(
+          56,
+          Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight),
+          0.1,
+          900
+        );
+
+        renderer = new THREE.WebGLRenderer({
+          canvas: canvas,
+          antialias: true,
+          powerPreference: 'high-performance'
+        });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.08;
+
+        hemiLight = new THREE.HemisphereLight(0xd9f99d, 0xfde68a, 1.05);
+        hemiLight.position.set(0, 60, 0);
+        scene.add(hemiLight);
+
+        sunLight = new THREE.DirectionalLight(0xfffbeb, 1.4);
+        sunLight.position.set(28, 44, 26);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 1024;
+        sunLight.shadow.mapSize.height = 1024;
+        sunLight.shadow.camera.near = 6;
+        sunLight.shadow.camera.far = 175;
+        const shadowExtent = 64;
+        sunLight.shadow.camera.left = -shadowExtent;
+        sunLight.shadow.camera.right = shadowExtent;
+        sunLight.shadow.camera.top = shadowExtent;
+        sunLight.shadow.camera.bottom = -shadowExtent;
+        sunLight.shadow.bias = -0.0005;
+        scene.add(sunLight);
+
+        oceanGeo = new THREE.PlaneGeometry(1180, 1180, 148, 148);
+        oceanGeo.rotateX(-Math.PI / 2);
+        oceanPosAttr = oceanGeo.attributes.position;
+        oceanBaseY = new Float32Array(oceanPosAttr.count);
+        oceanColors = new Float32Array(oceanPosAttr.count * 3);
+
+        for (let i = 0; i < oceanPosAttr.count; i++) {
+          oceanBaseY[i] = oceanPosAttr.getY(i);
+          oceanColors[i * 3] = cWaterBase.r;
+          oceanColors[i * 3 + 1] = cWaterBase.g;
+          oceanColors[i * 3 + 2] = cWaterBase.b;
+        }
+        oceanGeo.setAttribute('color', new THREE.BufferAttribute(oceanColors, 3));
+
+        const oceanMat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.24,
+          metalness: 0.22,
+          flatShading: true
+        });
+        const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+        oceanMesh.receiveShadow = true;
+        scene.add(oceanMesh);
+      } catch (err) {
+        showFatalFallback('WebGL bağlamı başlatılamadı. Başka bir tarayıcı veya cihaz deneyebilirsin.');
+        return;
+      }
+
+      // =========================================================================
+      // 5. TERRAIN, BRIDGE, DISTANT CHESTS & ZOMBIE ISLAND
+      // =========================================================================
+      function sampleIslandHeight(x, z, cfg, seed) {
+        const dx = x - cfg.x;
+        const dz = z - cfg.z;
+        const dist = Math.hypot(dx, dz);
+        const ang = Math.atan2(dz, dx);
+
+        const shoreWobble =
+          Math.sin(ang * 3 + seed) * 1.15 +
+          Math.cos(ang * 5 - seed * 1.3) * 0.6 +
+          Math.sin(ang * 2 + seed * 0.5) * 0.4;
+        const effRadius = cfg.radius + shoreWobble;
+        if (dist > effRadius) return null;
+
+        const t = 1 - dist / effRadius;
+        const mound = Math.pow(t, 0.72) * 1.85;
+        const hills =
+          (Math.sin(x * 0.26 + seed) * Math.cos(z * 0.26 - seed) * 0.26 +
+            Math.cos((x - z) * 0.18 + seed * 2) * 0.14) *
+          Math.min(1, t * 1.5);
+
+        return Math.max(0.28, 0.28 + mound + hills);
+      }
+
+      function getGroundInfo(x, z) {
+        let bestHeight = null;
+        let bestSurface = 'sand';
+        let bestIslandIndex = 0;
+
+        for (let i = 0; i < ALL_ISLANDS.length; i++) {
+          const isl = ALL_ISLANDS[i];
+          const h = sampleIslandHeight(x, z, isl, isl.seed);
+          if (h !== null && (bestHeight === null || h > bestHeight)) {
+            bestHeight = h;
+            bestSurface = h < 0.72 ? 'sand' : 'grass';
+            bestIslandIndex = i + 1;
+          }
+        }
+
+        if (
+          Math.abs(x - BRIDGE.x) <= BRIDGE.halfWidth - 0.14 &&
+          z >= BRIDGE.zStart - 0.5 &&
+          z <= BRIDGE.zEnd + 0.5
+        ) {
+          const u = THREE.MathUtils.clamp((z - BRIDGE.zStart) / (BRIDGE.zEnd - BRIDGE.zStart), 0, 1);
+          const arch = Math.sin(u * Math.PI) * 0.25;
+          const deckH = BRIDGE.deckY + arch;
+          if (bestHeight === null || deckH >= bestHeight) {
+            return { height: deckH, surface: 'bridge', islandIndex: 0 };
+          }
+        }
+
+        if (bestHeight !== null) {
+          return { height: bestHeight, surface: bestSurface, islandIndex: bestIslandIndex };
+        }
+
+        return null;
+      }
+
+      function getWaterLevelAt(x, z) {
+        const w1 = Math.sin(x * 0.12 + simTime * 1.65) * 0.17;
+        const w2 = Math.cos(z * 0.14 + simTime * 1.35) * 0.14;
+        const w3 = Math.sin((x + z) * 0.075 + simTime * 2.1) * 0.08;
+        return w1 + w2 + w3;
+      }
+
+      function isOpenWaterForBoat(x, z) {
+        if (Math.abs(x) > 540 || Math.abs(z - 120) > 540) return false;
+        const g = getGroundInfo(x, z);
+        return g === null || g.height < 0.34;
+      }
+
+      function buildIslandMesh(cfg, seed, grassBaseHex, isDistant, isZombie) {
+        const size = cfg.radius * 2.75;
+        const segs = isDistant || isZombie ? 68 : 64;
+        const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+        geo.rotateX(-Math.PI / 2);
+
+        const pos = geo.attributes.position;
+        const colors = new Float32Array(pos.count * 3);
+
+        const cDeepSand = new THREE.Color(isZombie ? 0x57534e : 0xeab308);
+        const cBeach = new THREE.Color(isZombie ? 0xa8a29e : 0xfde68a);
+        const cGrassLow = new THREE.Color(grassBaseHex);
+        const cGrassHigh = new THREE.Color(isZombie ? 0x65a30d : 0x4ade80);
+        const tmpCol = new THREE.Color();
+
+        for (let i = 0; i < pos.count; i++) {
+          const vx = pos.getX(i) + cfg.x;
+          const vz = pos.getZ(i) + cfg.z;
+          const h = sampleIslandHeight(vx, vz, cfg, seed);
+
+          if (h === null) {
+            pos.setY(i, -1.8);
+            tmpCol.copy(cDeepSand);
+          } else {
+            pos.setY(i, h);
+            if (h < 0.72) {
+              tmpCol.lerpColors(cDeepSand, cBeach, THREE.MathUtils.clamp((h - 0.18) / 0.54, 0, 1));
+            } else {
+              tmpCol.lerpColors(cGrassLow, cGrassHigh, THREE.MathUtils.clamp((h - 0.72) / 1.25, 0, 1));
+            }
+          }
+
+          colors[i * 3] = tmpCol.r;
+          colors[i * 3 + 1] = tmpCol.g;
+          colors[i * 3 + 2] = tmpCol.b;
+        }
+
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.computeVertexNormals();
+
+        const mat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.85,
+          metalness: 0.03,
+          flatShading: true
+        });
+
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.receiveShadow = true;
+        mesh.castShadow = true;
+        scene.add(mesh);
+
+        const baseCone = new THREE.Mesh(
+          new THREE.ConeGeometry(cfg.radius * 0.92, 3.2, 24),
+          new THREE.MeshStandardMaterial({
+            color: isZombie ? 0x3f3f46 : 0xd97706,
+            roughness: 0.9,
+            flatShading: true
+          })
+        );
+        baseCone.rotation.x = Math.PI;
+        baseCone.position.set(cfg.x, -1.15, cfg.z);
+        scene.add(baseCone);
+
+        const centerH = sampleIslandHeight(cfg.x, cfg.z, cfg, seed) || 1.4;
+
+        const grassCap = new THREE.Mesh(
+          new THREE.CylinderGeometry(cfg.radius * 0.75, cfg.radius * 0.82, 0.2, 32),
+          new THREE.MeshStandardMaterial({ color: grassBaseHex, roughness: 0.84, flatShading: true })
+        );
+        grassCap.position.set(cfg.x, Math.max(0.84, centerH - 0.34), cfg.z);
+        grassCap.receiveShadow = true;
+        scene.add(grassCap);
+
+        if (isDistant || isZombie) {
+          const innerGrass = new THREE.Mesh(
+            new THREE.CylinderGeometry(cfg.radius * 0.46, cfg.radius * 0.58, 0.42, 24),
+            new THREE.MeshStandardMaterial({
+              color: isZombie ? 0x84cc16 : 0x4ade80,
+              roughness: 0.8,
+              flatShading: true
+            })
+          );
+          innerGrass.position.set(cfg.x, centerH + 0.12, cfg.z);
+          scene.add(innerGrass);
+
+          const ridge = new THREE.Mesh(
+            new THREE.ConeGeometry(cfg.radius * 0.34, 5.2, 9),
+            new THREE.MeshStandardMaterial({
+              color: isZombie ? 0x365314 : 0x15803d,
+              roughness: 0.85,
+              flatShading: true
+            })
+          );
+          ridge.position.set(cfg.x - 3.4, centerH + 2.1, cfg.z - 2.8);
+          scene.add(ridge);
+
+          const towerBase = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.68, 1.1, 8.6, 8),
+            new THREE.MeshStandardMaterial({
+              color: isZombie ? 0x52525b : 0xf8fafc,
+              roughness: 0.65,
+              flatShading: true
+            })
+          );
+          towerBase.position.set(cfg.x + 3.8, centerH + 4.0, cfg.z - 2.5);
+          scene.add(towerBase);
+
+          const lanternCap = new THREE.Mesh(
+            new THREE.ConeGeometry(1.1, 1.9, 8),
+            new THREE.MeshStandardMaterial({
+              color: isZombie ? 0x16a34a : 0xdc2626,
+              roughness: 0.6,
+              flatShading: true
+            })
+          );
+          lanternCap.position.set(cfg.x + 3.8, centerH + 9.0, cfg.z - 2.5);
+          scene.add(lanternCap);
+        }
+      }
+
+      ALL_ISLANDS.forEach(function (isl, idx) {
+        buildIslandMesh(isl, isl.seed, isl.grassHex, idx >= 2 && !isl.isZombie, !!isl.isZombie);
+      });
+
+      const boulders = [];
+      const boulderMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.9, flatShading: true });
+      [
+        { x: -9.6, z: -1.4, r: 0.85 },
+        { x: 9.2, z: -2.2, r: 0.68 },
+        { x: 5.5, z: 10.5, r: 0.58 },
+        { x: -10.2, z: 42.0, r: 0.92 },
+        { x: 9.8, z: 48.5, r: 0.78 },
+        { x: -4.8, z: 55.2, r: 0.65 },
+        { x: -139.0, z: 19.0, r: 1.25 },
+        { x: -132.0, z: 25.0, r: 1.05 },
+        { x: 143.0, z: 33.0, r: 1.25 },
+        { x: 136.0, z: 27.0, r: 1.1 },
+        { x: -22.0, z: 191.0, r: 1.3 },
+        { x: 132.0, z: 178.0, r: 1.25 },
+        { x: -252.0, z: 238.0, r: 1.35 },
+        { x: -238.0, z: 252.0, r: 1.25 }
+      ].forEach(function (b, idx) {
+        const info = getGroundInfo(b.x, b.z);
+        const y = info ? info.height + b.r * 0.22 : 0.9;
+        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(b.r, 0), boulderMat);
+        m.position.set(b.x, y, b.z);
+        m.rotation.set(idx * 0.7, idx * 1.1, 0.2);
+        m.scale.set(1.15, 0.78, 1.0);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        scene.add(m);
+        boulders.push({ x: b.x, z: b.z, radius: b.r * 0.95 });
+      });
+
+      const grassBladeGeo = new THREE.ConeGeometry(0.17, 0.8, 4);
+      grassBladeGeo.translate(0, 0.4, 0);
+      const grassBladeMat = new THREE.MeshStandardMaterial({
+        color: 0x4ade80,
+        roughness: 0.72,
+        flatShading: true
+      });
+
+      const grassList = [];
+      function populateGrass(cfg, count) {
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = Math.sqrt(Math.random()) * (cfg.radius * 0.74);
+          const gx = cfg.x + Math.cos(ang) * rad;
+          const gz = cfg.z + Math.sin(ang) * rad;
+
+          if (Math.abs(gx - BRIDGE.x) < BRIDGE.halfWidth + 0.6 && gz > BRIDGE.zStart - 1.2 && gz < BRIDGE.zEnd + 1.2) {
+            continue;
+          }
+
+          const info = getGroundInfo(gx, gz);
+          if (info && info.surface === 'grass') {
+            grassList.push({
+              x: gx,
+              y: info.height - 0.02,
+              z: gz,
+              rotY: Math.random() * Math.PI * 2,
+              scale: 1.0 + Math.random() * 0.95,
+              phase: Math.random() * Math.PI * 2
+            });
+          }
+        }
+      }
+
+      ALL_ISLANDS.forEach(function (isl, idx) {
+        populateGrass(isl, idx < 2 ? 260 : 200);
+      });
+
+      const grassInstanced = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, grassList.length);
+      grassInstanced.receiveShadow = true;
+      const dummyObj = new THREE.Object3D();
+
+      for (let i = 0; i < grassList.length; i++) {
+        const g = grassList[i];
+        dummyObj.position.set(g.x, g.y, g.z);
+        dummyObj.rotation.set(0, g.rotY, 0);
+        dummyObj.scale.setScalar(g.scale);
+        dummyObj.updateMatrix();
+        grassInstanced.setMatrixAt(i, dummyObj.matrix);
+      }
+      grassInstanced.instanceMatrix.needsUpdate = true;
+      scene.add(grassInstanced);
+
+      const bridgeGroup = new THREE.Group();
+      const plankMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85, flatShading: true });
+      const postMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9, flatShading: true });
+      const ropeMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.75 });
+
+      const bridgeLen = BRIDGE.zEnd - BRIDGE.zStart;
+      const plankCount = 24;
+      const plankStep = bridgeLen / plankCount;
+
+      const beamGeo = new THREE.BoxGeometry(0.2, 0.18, bridgeLen + 0.8);
+      [-BRIDGE.halfWidth + 0.28, BRIDGE.halfWidth - 0.28].forEach(function (bx) {
+        const beam = new THREE.Mesh(beamGeo, postMat);
+        beam.position.set(bx, BRIDGE.deckY - 0.14, (BRIDGE.zStart + BRIDGE.zEnd) * 0.5);
+        beam.castShadow = true;
+        bridgeGroup.add(beam);
+      });
+
+      const plankGeo = new THREE.BoxGeometry(BRIDGE.halfWidth * 2, 0.16, plankStep * 0.76);
+      const postGeo = new THREE.CylinderGeometry(0.08, 0.1, 1.05, 6);
+
+      for (let i = 0; i <= plankCount; i++) {
+        const zPos = BRIDGE.zStart + i * plankStep;
+        const u = i / plankCount;
+        const arch = Math.sin(u * Math.PI) * 0.25;
+
+        if (i < plankCount) {
+          const plank = new THREE.Mesh(plankGeo, plankMat);
+          plank.position.set(0, BRIDGE.deckY + arch, zPos + plankStep * 0.5);
+          plank.rotation.z = ((i % 3) - 1) * 0.015;
+          plank.castShadow = true;
+          plank.receiveShadow = true;
+          bridgeGroup.add(plank);
+        }
+
+        if (i % 4 === 0) {
+          [-BRIDGE.halfWidth + 0.14, BRIDGE.halfWidth - 0.14].forEach(function (px) {
+            const post = new THREE.Mesh(postGeo, postMat);
+            post.position.set(px, BRIDGE.deckY + arch + 0.45, zPos);
+            post.castShadow = true;
+            bridgeGroup.add(post);
+          });
+        }
+      }
+
+      [-BRIDGE.halfWidth + 0.14, BRIDGE.halfWidth - 0.14].forEach(function (rx) {
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(rx, BRIDGE.deckY + 0.72, BRIDGE.zStart),
+          new THREE.Vector3(rx, BRIDGE.deckY + 0.88, (BRIDGE.zStart + BRIDGE.zEnd) * 0.5),
+          new THREE.Vector3(rx, BRIDGE.deckY + 0.72, BRIDGE.zEnd)
+        ]);
+        const rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.035, 6, false), ropeMat);
+        rope.castShadow = true;
+        bridgeGroup.add(rope);
+      });
+
+      scene.add(bridgeGroup);
+
+      // Randomized loot outcomes across distant islands (+50 Odun, Gelişmiş Balta, +25 Odun, Zehir)
+      const CHEST_OUTCOME_POOL = ['wood50', 'advancedAxe', 'wood25', 'poison'];
+      for (let s = CHEST_OUTCOME_POOL.length - 1; s > 0; s--) {
+        const j = Math.floor(Math.random() * (s + 1));
+        const tmp = CHEST_OUTCOME_POOL[s];
+        CHEST_OUTCOME_POOL[s] = CHEST_OUTCOME_POOL[j];
+        CHEST_OUTCOME_POOL[j] = tmp;
+      }
+
+      const islandChests = [];
+      function createIslandChest(x, z, lidHex, outcome, idx, hiddenUntilCleared) {
+        const info = getGroundInfo(x, z);
+        const baseY = info ? info.height : 1.2;
+
+        const grp = new THREE.Group();
+        grp.position.set(x, baseY, z);
+        grp.visible = !hiddenUntilCleared;
+
+        const pedestal = new THREE.Mesh(
+          new THREE.BoxGeometry(1.9, 0.45, 1.5),
+          new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.88, flatShading: true })
+        );
+        pedestal.position.y = 0.22;
+        pedestal.castShadow = true;
+        pedestal.receiveShadow = true;
+        grp.add(pedestal);
+
+        const chestBaseY = 0.45;
+        const chestWoodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72, flatShading: true });
+        const lidMat = new THREE.MeshStandardMaterial({ color: lidHex, roughness: 0.45, metalness: 0.2, flatShading: true });
+        const trimGoldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.7 });
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.86, 1.0), chestWoodMat);
+        body.position.y = chestBaseY + 0.43;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        grp.add(body);
+
+        const lidPivot = new THREE.Group();
+        lidPivot.position.set(0, chestBaseY + 0.86, -0.5);
+        const lid = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.38, 1.06), lidMat);
+        lid.position.set(0, 0.19, 0.53);
+        lid.castShadow = true;
+        lidPivot.add(lid);
+
+        const lock = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.18), trimGoldMat);
+        lock.position.set(0, 0.02, 1.07);
+        lidPivot.add(lock);
+        grp.add(lidPivot);
+
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.06, 4.5, 6),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.65 })
+        );
+        pole.position.set(0, chestBaseY + 3.2, 0);
+        grp.add(pole);
+
+        const beaconOrb = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.75, 0),
+          new THREE.MeshBasicMaterial({ color: lidHex })
+        );
+        beaconOrb.position.set(0, chestBaseY + 5.6, 0);
+        grp.add(beaconOrb);
+
+        scene.add(grp);
+        islandChests.push({
+          id: 'chest-' + (idx + 1),
+          x: x,
+          z: z,
+          radius: 1.0,
+          opened: false,
+          spawned: !hiddenUntilCleared,
+          outcome: outcome,
+          group: grp,
+          lidPivot: lidPivot,
+          beaconOrb: beaconOrb,
+          pole: pole,
+          phase: idx * 1.9
+        });
+      }
+
+      DISTANT_ISLANDS.forEach(function (isl, idx) {
+        createIslandChest(isl.x, isl.z, isl.lidHex, CHEST_OUTCOME_POOL[idx % CHEST_OUTCOME_POOL.length], idx, false);
+      });
+
+      const zombieRodChest = (function () {
+        createIslandChest(ZOMBIE_ISLAND.x, ZOMBIE_ISLAND.z, 0x10b981, 'fishingRod', 99, true);
+        return islandChests[islandChests.length - 1];
+      })();
+
+      // =========================================================================
+      // 6. TOOLS, WEAPONS, FISHING ROD, GROUND AXES & PLAYER AVATARS
+      // =========================================================================
+      function createAxeMesh(scale, opts) {
+        const s = scale || 1;
+        const cfg = opts || {};
+        const grp = new THREE.Group();
+        const handleMat = new THREE.MeshStandardMaterial({
+          color: cfg.handleHex || 0xb45309,
+          roughness: 0.68
+        });
+        const bladeMat = new THREE.MeshStandardMaterial({
+          color: cfg.bladeHex || 0xe2e8f0,
+          roughness: 0.22,
+          metalness: 0.85,
+          emissive: cfg.emissiveHex || 0x000000,
+          emissiveIntensity: cfg.emissiveHex ? 0.35 : 0
+        });
+
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.045 * s, 0.055 * s, 0.96 * s, 8), handleMat);
+        handle.position.y = 0.36 * s;
+        handle.castShadow = true;
+        grp.add(handle);
+
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.16 * s, 0.24 * s, 0.18 * s), bladeMat);
+        head.position.set(0.08 * s, 0.74 * s, 0);
+        head.castShadow = true;
+        grp.add(head);
+
+        const edge = new THREE.Mesh(new THREE.ConeGeometry(0.21 * s, 0.3 * s, 4), bladeMat);
+        edge.rotation.z = -Math.PI * 0.5;
+        edge.rotation.x = Math.PI * 0.25;
+        edge.position.set(0.22 * s, 0.74 * s, 0);
+        edge.castShadow = true;
+        grp.add(edge);
+
+        return grp;
+      }
+
+      function createSpearMesh() {
+        const grp = new THREE.Group();
+        const shaftMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.78 });
+        const tipMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.22, metalness: 0.85 });
+
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.045, 1.48, 8), shaftMat);
+        shaft.position.y = 0.32;
+        shaft.castShadow = true;
+        grp.add(shaft);
+
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.34, 4), tipMat);
+        tip.position.y = 1.18;
+        tip.castShadow = true;
+        grp.add(tip);
+
+        return grp;
+      }
+
+      function createFishingRodMesh() {
+        const grp = new THREE.Group();
+        const rodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.7 });
+        const lineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.045, 1.55, 8), rodMat);
+        rod.position.set(0, 0.55, -0.25);
+        rod.rotation.x = 0.52;
+        rod.castShadow = true;
+        grp.add(rod);
+
+        const line = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 1.1, 4), lineMat);
+        line.position.set(0, 0.68, -0.96);
+        grp.add(line);
+
+        return grp;
+      }
+
+      const groundAxes = [];
+      [
+        { id: 'axe-1', label: 'Balta', x: -3.5, z: 7.5 },
+        { id: 'axe-2', label: 'Balta', x: 3.6, z: 38.0 }
+      ].forEach(function (def, idx) {
+        const info = getGroundInfo(def.x, def.z);
+        const y = info ? info.height + 0.25 : 1.2;
+
+        const grp = new THREE.Group();
+        grp.position.set(def.x, y, def.z);
+
+        const visual = createAxeMesh(1.15);
+        visual.rotation.z = -0.65;
+        visual.rotation.y = 0.7 * (idx + 1);
+        grp.add(visual);
+
+        const ringGeo = new THREE.RingGeometry(0.54, 0.75, 24);
+        ringGeo.rotateX(-Math.PI / 2);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0xfacc15,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.8
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.position.y = -0.18;
+        grp.add(ring);
+
+        scene.add(grp);
+        groundAxes.push({
+          id: def.id,
+          label: def.label,
+          collected: false,
+          group: grp,
+          visual: visual,
+          ring: ring,
+          phase: idx * 2.1
+        });
+      });
+
+      const playerRoot = new THREE.Group();
+      const startGround = getGroundInfo(gameState.playerPos.x, gameState.playerPos.z);
+      gameState.playerPos.y = startGround ? startGround.height : 1.4;
+      playerRoot.position.copy(gameState.playerPos);
+      playerRoot.rotation.y = gameState.playerYaw;
+      scene.add(playerRoot);
+
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.7 });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.75 });
+      const shortsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.8 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.82, 0.38), shirtMat);
+      torso.position.y = 1.18;
+      torso.castShadow = true;
+      playerRoot.add(torso);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.88, 0);
+      const headMesh = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.54, 0.54), skinMat);
+      headMesh.castShadow = true;
+      headGroup.add(headMesh);
+
+      const hairMesh = new THREE.Mesh(new THREE.BoxGeometry(0.57, 0.2, 0.57), hairMat);
+      hairMesh.position.y = 0.2;
+      hairMesh.castShadow = true;
+      headGroup.add(hairMesh);
+      playerRoot.add(headGroup);
+
+      const leftLegPivot = new THREE.Group();
+      leftLegPivot.position.set(-0.18, 0.76, 0);
+      const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.74, 0.26), shortsMat);
+      leftLeg.position.y = -0.37;
+      leftLeg.castShadow = true;
+      leftLegPivot.add(leftLeg);
+      playerRoot.add(leftLegPivot);
+
+      const rightLegPivot = new THREE.Group();
+      rightLegPivot.position.set(0.18, 0.76, 0);
+      const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.74, 0.26), shortsMat);
+      rightLeg.position.y = -0.37;
+      rightLeg.castShadow = true;
+      rightLegPivot.add(rightLeg);
+      playerRoot.add(rightLegPivot);
+
+      const leftArmPivot = new THREE.Group();
+      leftArmPivot.position.set(-0.46, 1.5, 0);
+      const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.64, 0.22), skinMat);
+      leftArm.position.y = -0.28;
+      leftArm.castShadow = true;
+      leftArmPivot.add(leftArm);
+      playerRoot.add(leftArmPivot);
+
+      const rightArmPivot = new THREE.Group();
+      rightArmPivot.position.set(0.46, 1.5, 0);
+      const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.64, 0.22), skinMat);
+      rightArm.position.y = -0.28;
+      rightArm.castShadow = true;
+      rightArmPivot.add(rightArm);
+
+      const handAxe = createAxeMesh(0.95);
+      handAxe.position.set(0, -0.52, -0.14);
+      handAxe.rotation.x = Math.PI * 0.42;
+      handAxe.rotation.z = -0.25;
+      handAxe.visible = false;
+      rightArmPivot.add(handAxe);
+
+      const handAdvancedAxe = createAxeMesh(1.08, {
+        handleHex: 0x312e81,
+        bladeHex: 0x38bdf8,
+        emissiveHex: 0x0284c7
+      });
+      handAdvancedAxe.position.set(0, -0.52, -0.15);
+      handAdvancedAxe.rotation.x = Math.PI * 0.42;
+      handAdvancedAxe.rotation.z = -0.25;
+      handAdvancedAxe.visible = false;
+      rightArmPivot.add(handAdvancedAxe);
+
+      const handSpear = createSpearMesh();
+      handSpear.position.set(0, -0.42, -0.28);
+      handSpear.rotation.x = Math.PI * 0.46;
+      handSpear.visible = false;
+      rightArmPivot.add(handSpear);
+
+      const handFishingRod = createFishingRodMesh();
+      handFishingRod.position.set(0, -0.46, -0.16);
+      handFishingRod.visible = false;
+      rightArmPivot.add(handFishingRod);
+
+      playerRoot.add(rightArmPivot);
+
+      let nameSprite = null;
+      function updateNameTag(name) {
+        try {
+          if (nameSprite) {
+            playerRoot.remove(nameSprite);
+            if (nameSprite.material && nameSprite.material.map) nameSprite.material.map.dispose();
+            if (nameSprite.material) nameSprite.material.dispose();
+          }
+          const c = document.createElement('canvas');
+          c.width = 512;
+          c.height = 128;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+          ctx.beginPath();
+          ctx.roundRect(76, 24, 360, 76, 38);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.75)';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.font = 'bold 42px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText(name, 256, 63);
+
+          const tex = new THREE.CanvasTexture(c);
+          const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+          nameSprite = new THREE.Sprite(mat);
+          nameSprite.position.set(0, 2.58, 0);
+          nameSprite.scale.set(2.5, 0.62, 1);
+          playerRoot.add(nameSprite);
+        } catch (_) {}
+      }
+      updateNameTag(gameState.playerName);
+
+      // Player 2 / Remote Peer Avatar
+      const p2Root = new THREE.Group();
+      p2Root.visible = false;
+      const p2GroundStart = getGroundInfo(gameState.p2Pos.x, gameState.p2Pos.z);
+      gameState.p2Pos.y = p2GroundStart ? p2GroundStart.height : 1.4;
+      p2Root.position.copy(gameState.p2Pos);
+      p2Root.rotation.y = gameState.p2Yaw;
+      scene.add(p2Root);
+
+      const p2ShirtMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.72 });
+      const p2ShortsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+      const p2HairMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.88 });
+
+      const p2Torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.82, 0.38), p2ShirtMat);
+      p2Torso.position.y = 1.18;
+      p2Torso.castShadow = true;
+      p2Root.add(p2Torso);
+
+      const p2Head = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.54, 0.54), skinMat);
+      p2Head.position.set(0, 1.88, 0);
+      p2Head.castShadow = true;
+      p2Root.add(p2Head);
+
+      const p2Hair = new THREE.Mesh(new THREE.BoxGeometry(0.57, 0.2, 0.57), p2HairMat);
+      p2Hair.position.set(0, 2.08, 0);
+      p2Hair.castShadow = true;
+      p2Root.add(p2Hair);
+
+      const p2LeftLegPivot = new THREE.Group();
+      p2LeftLegPivot.position.set(-0.18, 0.76, 0);
+      const p2LeftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.74, 0.26), p2ShortsMat);
+      p2LeftLeg.position.y = -0.37;
+      p2LeftLeg.castShadow = true;
+      p2LeftLegPivot.add(p2LeftLeg);
+      p2Root.add(p2LeftLegPivot);
+
+      const p2RightLegPivot = new THREE.Group();
+      p2RightLegPivot.position.set(0.18, 0.76, 0);
+      const p2RightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.74, 0.26), p2ShortsMat);
+      p2RightLeg.position.y = -0.37;
+      p2RightLeg.castShadow = true;
+      p2RightLegPivot.add(p2RightLeg);
+      p2Root.add(p2RightLegPivot);
+
+      const p2LeftArmPivot = new THREE.Group();
+      p2LeftArmPivot.position.set(-0.46, 1.5, 0);
+      const p2LeftArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.64, 0.22), skinMat);
+      p2LeftArm.position.y = -0.28;
+      p2LeftArm.castShadow = true;
+      p2LeftArmPivot.add(p2LeftArm);
+      p2Root.add(p2LeftArmPivot);
+
+      const p2RightArmPivot = new THREE.Group();
+      p2RightArmPivot.position.set(0.46, 1.5, 0);
+      const p2RightArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.64, 0.22), skinMat);
+      p2RightArm.position.y = -0.28;
+      p2RightArm.castShadow = true;
+      p2RightArmPivot.add(p2RightArm);
+
+      const p2HandSpear = createSpearMesh();
+      p2HandSpear.position.set(0, -0.42, -0.28);
+      p2HandSpear.rotation.x = Math.PI * 0.46;
+      p2RightArmPivot.add(p2HandSpear);
+
+      let p2NameSprite = null;
+      function updateP2NameTag(name) {
+        try {
+          if (p2NameSprite) {
+            p2Root.remove(p2NameSprite);
+            if (p2NameSprite.material && p2NameSprite.material.map) p2NameSprite.material.map.dispose();
+            if (p2NameSprite.material) p2NameSprite.material.dispose();
+          }
+          const c = document.createElement('canvas');
+          c.width = 512;
+          c.height = 128;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = 'rgba(8, 47, 73, 0.8)';
+          ctx.beginPath();
+          ctx.roundRect(76, 24, 360, 76, 38);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.font = 'bold 42px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#7dd3fc';
+          ctx.fillText(name, 256, 63);
+
+          const tex = new THREE.CanvasTexture(c);
+          const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+          p2NameSprite = new THREE.Sprite(mat);
+          p2NameSprite.position.set(0, 2.58, 0);
+          p2NameSprite.scale.set(2.5, 0.62, 1);
+          p2Root.add(p2NameSprite);
+        } catch (_) {}
+      }
+      updateP2NameTag(gameState.p2Name);
+
+      function syncCoopState() {
+        p2Root.visible = gameState.coopMode || gameState.netConnected;
+        if (gameState.coopMode) {
+          const g = getGroundInfo(gameState.playerPos.x + 1.4, gameState.playerPos.z);
+          gameState.p2Pos.set(
+            gameState.playerPos.x + 1.4,
+            g ? g.height : gameState.playerPos.y,
+            gameState.playerPos.z
+          );
+          gameState.p2VelY = 0;
+          gameState.p2Grounded = true;
+          p2Root.position.copy(gameState.p2Pos);
+        }
+      }
+
+      // =========================================================================
+      // 6B. PEERJS 4-DIGIT ROOM CODE CONNECTION (NON-BLOCKING FALLBACK)
+      // =========================================================================
+      const roomNet = {
+        peer: null,
+        conn: null,
+        syncAccum: 0,
+
+        generateRandom4DigitCode() {
+          return String(Math.floor(1000 + Math.random() * 9000));
+        },
+
+        showCreatedCode(code) {
+          if (!createdCodeBanner || !createdCodeValue) return;
+          createdCodeValue.textContent = code;
+          createdCodeBanner.classList.remove('hidden');
+        },
+
+        setStatus(label, isConnected) {
+          if (!roomStatusBadge) return;
+          roomStatusBadge.textContent = label;
+          roomStatusBadge.className = isConnected
+            ? 'text-[11px] font-extrabold text-emerald-300'
+            : 'text-[11px] font-bold text-slate-300';
+        },
+
+        cleanup() {
+          try {
+            if (this.conn) {
+              this.conn.close();
+              this.conn = null;
+            }
+            if (this.peer) {
+              this.peer.destroy();
+              this.peer = null;
+            }
+          } catch (_) {}
+          gameState.netConnected = false;
+          syncCoopState();
+        },
+
+        bindConnection(connection) {
+          this.conn = connection;
+          connection.on('open', function () {
+            gameState.netConnected = true;
+            syncCoopState();
+            roomNet.setStatus('Bağlandı', true);
+            showToast('Odaya bağlanıldı');
+            try {
+              connection.send({ type: 'hello', name: gameState.playerName });
+            } catch (_) {}
+          });
+
+          connection.on('data', function (msg) {
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'hello' && typeof msg.name === 'string' && msg.name.trim()) {
+              gameState.p2Name = msg.name.trim();
+              updateP2NameTag(gameState.p2Name);
+            } else if (msg.type === 'state') {
+              if (typeof msg.x === 'number' && typeof msg.z === 'number') {
+                gameState.p2Pos.x = msg.x;
+                gameState.p2Pos.z = msg.z;
+                if (typeof msg.y === 'number') gameState.p2Pos.y = msg.y;
+                if (typeof msg.yaw === 'number') gameState.p2Yaw = msg.yaw;
+                p2Root.visible = true;
+                p2Root.position.copy(gameState.p2Pos);
+                p2Root.rotation.y = gameState.p2Yaw;
+              }
+            }
+          });
+
+          connection.on('close', function () {
+            gameState.netConnected = false;
+            syncCoopState();
+            roomNet.setStatus('Bağlantı kesildi', false);
+          });
+
+          connection.on('error', function () {
+            gameState.netConnected = false;
+            syncCoopState();
+            roomNet.setStatus('Yerel Mod', false);
+          });
+        },
+
+        createRoom() {
+          const code = this.generateRandom4DigitCode();
+          if (roomCodeInput) roomCodeInput.value = code;
+          this.showCreatedCode(code);
+          this.connectToCode(code, true);
+        },
+
+        connectToCode(rawCode, asHostFirst) {
+          const cleanCode = (rawCode || '').replace(/\D/g, '').slice(0, 4);
+          if (!cleanCode) {
+            this.cleanup();
+            gameState.roomCode = '';
+            this.setStatus('Tek Başına', false);
+            showToast('4 haneli kod girilmedi, tek başına devam', true);
+            return;
+          }
+
+          if (roomCodeInput && roomCodeInput.value !== cleanCode) {
+            roomCodeInput.value = cleanCode;
+          }
+
+          if (typeof window.Peer === 'undefined') {
+            this.setStatus('Çevrimdışı / Yerel', false);
+            showToast('PeerJS erişilemedi, yerel mod açık', true);
+            return;
+          }
+
+          this.cleanup();
+          gameState.roomCode = cleanCode;
+          this.setStatus('Bağlanıyor...', false);
+
+          const hostPeerId = 'tropik-ada-4h-' + cleanCode;
+          const guestPeerId = 'tropik-ada-4h-' + cleanCode + '-k-' + Math.floor(1000 + Math.random() * 9000);
+
+          const connectGuest = function () {
+            try {
+              const guestPeer = new window.Peer(guestPeerId);
+              roomNet.peer = guestPeer;
+              guestPeer.on('open', function () {
+                const conn = guestPeer.connect(hostPeerId);
+                roomNet.bindConnection(conn);
+              });
+              guestPeer.on('error', function () {
+                roomNet.setStatus('Yerel Mod', false);
+                showToast('Oda bağlantısı kurulamadı, tek başına oynayabilirsin', true);
+              });
+            } catch (_) {
+              roomNet.setStatus('Yerel Mod', false);
+            }
+          };
+
+          if (!asHostFirst) {
+            connectGuest();
+            return;
+          }
+
+          try {
+            const hostPeer = new window.Peer(hostPeerId);
+            this.peer = hostPeer;
+
+            hostPeer.on('open', function () {
+              roomNet.setStatus('Oda ' + cleanCode + ' Açık', true);
+              roomNet.showCreatedCode(cleanCode);
+              showToast('Oda kodu: ' + cleanCode);
+            });
+
+            hostPeer.on('connection', function (incomingConn) {
+              roomNet.bindConnection(incomingConn);
+            });
+
+            hostPeer.on('error', function (err) {
+              if (err && err.type === 'unavailable-id') {
+                try {
+                  hostPeer.destroy();
+                } catch (_) {}
+                connectGuest();
+              } else {
+                roomNet.setStatus('Yerel Mod', false);
+                showToast('Oda bağlantısı kurulamadı, tek başına oynayabilirsin', true);
+              }
+            });
+          } catch (_) {
+            roomNet.setStatus('Yerel Mod', false);
+            showToast('Oda bağlantısı kurulamadı, tek başına oynayabilirsin', true);
+          }
+        },
+
+        sendPlayerTransform(dt) {
+          if (!gameState.netConnected || !this.conn || !this.conn.open) return;
+          this.syncAccum += dt;
+          if (this.syncAccum < 0.08) return;
+          this.syncAccum = 0;
+          try {
+            this.conn.send({
+              type: 'state',
+              x: gameState.playerPos.x,
+              y: gameState.playerPos.y,
+              z: gameState.playerPos.z,
+              yaw: gameState.playerYaw
+            });
+          } catch (_) {}
+        }
+      };
+
+      // =========================================================================
+      // 7. UI & TOOL CYCLING HELPERS
+      // =========================================================================
+      let toastTimer = null;
+      function showToast(msg, isWarn) {
+        try {
+          toastBox.textContent = msg;
+          toastBox.className = isWarn
+            ? 'opacity-100 translate-y-0 bg-amber-950/92 backdrop-blur-md text-amber-100 border border-amber-300/50 px-4 py-1.5 rounded-full text-xs font-bold shadow-xl transition-all duration-200'
+            : 'opacity-100 translate-y-0 bg-slate-900/90 backdrop-blur-md text-emerald-100 border border-emerald-300/40 px-4 py-1.5 rounded-full text-xs font-bold shadow-xl transition-all duration-200';
+          if (toastTimer) clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () {
+            toastBox.className =
+              'opacity-0 -translate-y-2 bg-slate-900/90 backdrop-blur-md text-white border border-white/25 px-4 py-1.5 rounded-full text-xs font-bold shadow-xl transition-all duration-200';
+          }, 2100);
+        } catch (_) {}
+      }
+
+      function getSwitchableTools() {
+        const list = [];
+        if (gameState.hasAxe) list.push('axe');
+        if (gameState.hasAdvancedAxe) list.push('advancedAxe');
+        if (gameState.hasSpear) list.push('spear');
+        if (gameState.hasFishingRod) list.push('fishingRod');
+        return list;
+      }
+
+      function getToolLabel(itemKey) {
+        if (itemKey === 'advancedAxe') return 'Gelişmiş Balta';
+        if (itemKey === 'spear') return 'Mızrak';
+        if (itemKey === 'fishingRod') return 'Olta';
+        if (itemKey === 'axe') return 'Balta';
+        return 'El Boş';
+      }
+
+      function syncHandVisuals() {
+        handAxe.visible = gameState.activeHandItem === 'axe';
+        handAdvancedAxe.visible = gameState.activeHandItem === 'advancedAxe';
+        handSpear.visible = gameState.activeHandItem === 'spear';
+        handFishingRod.visible = gameState.activeHandItem === 'fishingRod';
+
+        if (gameState.activeHandItem === 'spear') {
+          btnAttack.firstElementChild.textContent = '🗡️';
+        } else if (gameState.activeHandItem === 'advancedAxe') {
+          btnAttack.firstElementChild.textContent = '⚡';
+        } else if (gameState.activeHandItem === 'fishingRod') {
+          btnAttack.firstElementChild.textContent = '🎣';
+        } else {
+          btnAttack.firstElementChild.textContent = '🪓';
+        }
+      }
+
+      function cycleSwitchableTool(silent) {
+        if (!gameState.started || gameState.craftOpen || gameState.frozenDead) return;
+        audioSys.ensure();
+        const tools = getSwitchableTools();
+        if (tools.length === 0) {
+          if (!silent) showToast('Değiştirilecek alet yok', true);
+          return;
+        }
+        const curIdx = tools.indexOf(gameState.activeHandItem);
+        const nextTool = tools[(curIdx + 1) % tools.length];
+        gameState.activeHandItem = nextTool;
+        syncHandVisuals();
+        updateHUDAndCraft();
+        if (!silent) {
+          audioSys.playSwitch();
+          showToast(getToolLabel(nextTool));
+        }
+      }
+
+      function updateHUDAndCraft() {
+        hudWoodText.textContent = String(gameState.woodCount);
+        rawMeatText.textContent = String(gameState.rawMeat);
+        cookedMeatText.textContent = String(gameState.cookedMeat);
+        craftWoodDisplay.textContent = `${gameState.woodCount} Odun`;
+
+        const pct = Math.max(0, Math.min(100, Math.round(gameState.hunger)));
+        hungerBarFill.style.width = `${pct}%`;
+        hungerValueText.textContent = `${pct}%`;
+        if (pct <= 25) {
+          hungerBarFill.className = 'h-full rounded-full bg-gradient-to-r from-rose-600 to-amber-500 transition-all duration-200';
+        } else {
+          hungerBarFill.className = 'h-full rounded-full bg-gradient-to-r from-amber-500 to-lime-400 transition-all duration-200';
+        }
+
+        if (gameState.activeHandItem === 'advancedAxe') {
+          equipIcon.textContent = '⚡';
+          equipStatusText.textContent = 'Gelişmiş Balta';
+        } else if (gameState.activeHandItem === 'spear') {
+          equipIcon.textContent = '🗡️';
+          equipStatusText.textContent = 'Mızrak';
+        } else if (gameState.activeHandItem === 'fishingRod') {
+          equipIcon.textContent = '🎣';
+          equipStatusText.textContent = 'Olta';
+        } else if (gameState.hasAxe) {
+          equipIcon.textContent = '🪓';
+          equipStatusText.textContent = `${gameState.axesCollected}/2 Balta`;
+        } else {
+          equipIcon.textContent = '✋';
+          equipStatusText.textContent = '0/2 Balta';
+        }
+
+        btnSwitchTool.classList.toggle('opacity-45', getSwitchableTools().length <= 1);
+
+        btnCraftSpear.disabled = gameState.woodCount < CRAFT_COSTS.spear;
+        btnCraftCampfire.disabled = gameState.woodCount < CRAFT_COSTS.campfire;
+        btnCraftBoat.disabled = gameState.woodCount < CRAFT_COSTS.boat;
+        btnCraftCabin.disabled = gameState.woodCount < CRAFT_COSTS.cabin;
+
+        const cycleNorm =
+          (((gameState.cycleTime % DAY_NIGHT_CYCLE_DURATION) + DAY_NIGHT_CYCLE_DURATION) % DAY_NIGHT_CYCLE_DURATION) /
+          DAY_NIGHT_CYCLE_DURATION;
+        let phaseLabel = 'Gündüz';
+        let phaseEmoji = '☀️';
+        let phaseColor = 'text-sky-200';
+        if (cycleNorm < 0.58) {
+          phaseLabel = 'Gündüz';
+          phaseEmoji = '☀️';
+          phaseColor = 'text-sky-200';
+        } else if (cycleNorm < 0.68) {
+          phaseLabel = 'Akşam';
+          phaseEmoji = '🌅';
+          phaseColor = 'text-amber-300';
+        } else if (cycleNorm < 0.92) {
+          phaseLabel = 'Gece';
+          phaseEmoji = '🌙';
+          phaseColor = 'text-indigo-200';
+        } else {
+          phaseLabel = 'Şafak';
+          phaseEmoji = '🌄';
+          phaseColor = 'text-rose-200';
+        }
+        timePhaseIcon.textContent = phaseEmoji;
+        timePhaseText.textContent = phaseLabel;
+        timePhaseText.className = phaseColor;
+
+        const coldPct = Math.max(0, Math.min(100, Math.round(gameState.cold)));
+        coldBarFill.style.width = `${coldPct}%`;
+        coldValueText.textContent = `${coldPct}%`;
+        if (gameState.insideCabin) {
+          coldLabelText.textContent = 'Kulübe';
+          coldLabelText.className = 'text-xs font-extrabold text-amber-200 shrink-0';
+          coldBarFill.className = 'h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-400 transition-all duration-200';
+        } else if (gameState.nearWarmCampfire) {
+          coldLabelText.textContent = 'Ateş';
+          coldLabelText.className = 'text-xs font-extrabold text-orange-300 shrink-0';
+          coldBarFill.className = 'h-full rounded-full bg-gradient-to-r from-orange-400 to-amber-300 transition-all duration-200';
+        } else {
+          coldLabelText.textContent = 'Soğuk';
+          coldLabelText.className = 'text-xs font-extrabold text-cyan-200 shrink-0';
+          coldBarFill.className = 'h-full rounded-full bg-gradient-to-r from-sky-400 via-cyan-300 to-rose-500 transition-all duration-200';
+        }
+        coldBarRow.classList.toggle(
+          'border-rose-400/75',
+          gameState.isNight && !gameState.insideCabin && !gameState.nearWarmCampfire && coldPct >= 50
+        );
+      }
+
+      function toggleCraftModal(forceOpen) {
+        if (!gameState.started || gameState.frozenDead) return;
+        const next = typeof forceOpen === 'boolean' ? forceOpen : !gameState.craftOpen;
+        gameState.craftOpen = next;
+        craftModal.classList.toggle('hidden', !next);
+        updateHUDAndCraft();
+      }
+
+      // =========================================================================
+      // 8. TREES (15s REGROW, NO FLOATING TEXT), CHICKENS, ZOMBIES & PARTICLES
+      // =========================================================================
+      const palmTrees = [];
+      const chickens = [];
+      const zombies = [];
+      const meatDrops = [];
+      const particles = [];
+
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c4a27, roughness: 0.9, flatShading: true });
+      const frondMat = new THREE.MeshStandardMaterial({
+        color: 0x16a34a,
+        roughness: 0.65,
+        side: THREE.DoubleSide,
+        flatShading: true
+      });
+      const coconutMat = new THREE.MeshStandardMaterial({ color: 0x5c3317, roughness: 0.8 });
+
+      function createPalmTree(x, z, scale) {
+        const s = scale || 1;
+        const info = getGroundInfo(x, z);
+        const baseY = info ? info.height : 1.2;
+
+        const root = new THREE.Group();
+        root.position.set(x, baseY, z);
+
+        const pivot = new THREE.Group();
+        root.add(pivot);
+
+        let curY = 0;
+        let curX = 0;
+        const segs = 5;
+        const segH = 0.85 * s;
+
+        for (let i = 0; i < segs; i++) {
+          const rBot = (0.28 - i * 0.025) * s;
+          const rTop = (0.25 - i * 0.025) * s;
+          const segMesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segH, 7), trunkMat);
+          curX += Math.sin(i * 0.35) * 0.08 * s;
+          segMesh.position.set(curX, curY + segH * 0.5, 0);
+          segMesh.rotation.z = -0.05 * i;
+          segMesh.castShadow = true;
+          segMesh.receiveShadow = true;
+          pivot.add(segMesh);
+          curY += segH * 0.92;
+        }
+
+        const crown = new THREE.Group();
+        crown.position.set(curX, curY, 0);
+        pivot.add(crown);
+
+        for (let f = 0; f < 7; f++) {
+          const holder = new THREE.Group();
+          holder.rotation.y = (f / 7) * Math.PI * 2;
+          const leafGeo = new THREE.ConeGeometry(0.46 * s, 2.2 * s, 4);
+          leafGeo.scale(1.0, 1.0, 0.16);
+          const leaf = new THREE.Mesh(leafGeo, frondMat);
+          leaf.position.set(0, 0.25 * s, 0.95 * s);
+          leaf.rotation.x = Math.PI * 0.42;
+          leaf.castShadow = true;
+          holder.add(leaf);
+          crown.add(holder);
+        }
+
+        for (let c = 0; c < 2; c++) {
+          const coco = new THREE.Mesh(new THREE.SphereGeometry(0.13 * s, 8, 8), coconutMat);
+          coco.position.set((c === 0 ? 0.16 : -0.16) * s, -0.08 * s, 0.14 * s);
+          coco.castShadow = true;
+          crown.add(coco);
+        }
+
+        scene.add(root);
+
+        return {
+          root: root,
+          pivot: pivot,
+          x: x,
+          z: z,
+          baseY: baseY,
+          radius: 0.72 * s,
+          hp: 3,
+          maxHp: 3,
+          chopped: false,
+          fallProgress: 0,
+          fallDirX: 1,
+          fallDirZ: 0,
+          shakeTimer: 0,
+          regrowTimer: 0
+        };
+      }
+
+      [
+        { x: -6.8, z: -4.2, s: 1.05 },
+        { x: 6.5, z: -5.2, s: 0.96 },
+        { x: -7.4, z: 3.2, s: 1.1 },
+        { x: 7.2, z: 3.8, s: 1.02 },
+        { x: 0.0, z: -8.6, s: 1.15 },
+        { x: -6.5, z: 36.2, s: 1.06 },
+        { x: 7.0, z: 36.8, s: 1.1 },
+        { x: -7.2, z: 46.0, s: 0.96 },
+        { x: 6.8, z: 47.2, s: 1.14 },
+        { x: -3.5, z: 52.5, s: 1.08 },
+        { x: 3.8, z: 52.0, s: 1.02 },
+        { x: -130.0, z: 27.0, s: 1.25 },
+        { x: -141.0, z: 25.0, s: 1.18 },
+        { x: 134.0, z: 25.0, s: 1.22 },
+        { x: 145.0, z: 34.0, s: 1.28 },
+        { x: -12.0, z: 182.0, s: 1.24 },
+        { x: -24.0, z: 185.0, s: 1.2 },
+        { x: 122.0, z: 171.0, s: 1.25 },
+        { x: 134.0, z: 173.0, s: 1.2 }
+      ].forEach(function (t) {
+        palmTrees.push(createPalmTree(t.x, t.z, t.s));
+      });
+
+      function createChicken(x, z, homeIsl, id) {
+        const info = getGroundInfo(x, z);
+        const y = info ? info.height : 1.2;
+
+        const grp = new THREE.Group();
+        grp.position.set(x, y, z);
+
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65, flatShading: true });
+        const combMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
+        const beakMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 });
+        const legMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.7 });
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.56), bodyMat);
+        body.position.y = 0.34;
+        body.castShadow = true;
+        grp.add(body);
+
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), bodyMat);
+        head.position.set(0, 0.62, 0.22);
+        head.castShadow = true;
+        grp.add(head);
+
+        const comb = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.18), combMat);
+        comb.position.set(0, 0.8, 0.22);
+        grp.add(comb);
+
+        const beak = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.16, 4), beakMat);
+        beak.rotation.x = Math.PI * 0.5;
+        beak.position.set(0, 0.6, 0.42);
+        grp.add(beak);
+
+        const lLeg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), legMat);
+        lLeg.position.set(-0.11, 0.1, 0);
+        grp.add(lLeg);
+
+        const rLeg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), legMat);
+        rLeg.position.set(0.11, 0.1, 0);
+        grp.add(rLeg);
+
+        scene.add(grp);
+
+        return {
+          id: id,
+          group: grp,
+          lLeg: lLeg,
+          rLeg: rLeg,
+          x: x,
+          z: z,
+          homeX: homeIsl.x,
+          homeZ: homeIsl.z,
+          homeRadius: homeIsl.radius * 0.65,
+          yaw: Math.random() * Math.PI * 2,
+          wanderTimer: 0.6 + Math.random() * 1.4,
+          moving: false,
+          alive: true,
+          respawnTimer: 0,
+          walkPhase: Math.random() * 10
+        };
+      }
+
+      [
+        { x: 2.8, z: 2.2, isl: ISLAND_1 },
+        { x: -4.2, z: -2.5, isl: ISLAND_1 },
+        { x: 2.2, z: 42.5, isl: ISLAND_2 },
+        { x: -3.8, z: 48.0, isl: ISLAND_2 },
+        { x: -131.0, z: 25.0, isl: DISTANT_ISLANDS[0] },
+        { x: 135.0, z: 27.0, isl: DISTANT_ISLANDS[1] }
+      ].forEach(function (c, idx) {
+        chickens.push(createChicken(c.x, c.z, c.isl, 'chicken-' + (idx + 1)));
+      });
+
+      function createZombie(x, z, id) {
+        const info = getGroundInfo(x, z);
+        const y = info ? info.height : 1.2;
+
+        const grp = new THREE.Group();
+        grp.position.set(x, y, z);
+
+        const zSkinMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.75, flatShading: true });
+        const zShirtMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.85, flatShading: true });
+        const zPantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+
+        const zTorso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.82, 0.38), zShirtMat);
+        zTorso.position.y = 1.18;
+        zTorso.castShadow = true;
+        grp.add(zTorso);
+
+        const zHead = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.54, 0.54), zSkinMat);
+        zHead.position.set(0, 1.88, 0);
+        zHead.castShadow = true;
+        grp.add(zHead);
+
+        const lArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.22), zSkinMat);
+        lArm.position.set(-0.46, 1.42, 0.26);
+        lArm.rotation.x = Math.PI * 0.42;
+        lArm.castShadow = true;
+        grp.add(lArm);
+
+        const rArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.22), zSkinMat);
+        rArm.position.set(0.46, 1.42, 0.26);
+        rArm.rotation.x = Math.PI * 0.42;
+        rArm.castShadow = true;
+        grp.add(rArm);
+
+        const lLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.74, 0.26), zPantsMat);
+        lLeg.position.set(-0.18, 0.37, 0);
+        lLeg.castShadow = true;
+        grp.add(lLeg);
+
+        const rLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.74, 0.26), zPantsMat);
+        rLeg.position.set(0.18, 0.37, 0);
+        rLeg.castShadow = true;
+        grp.add(rLeg);
+
+        scene.add(grp);
+
+        return {
+          id: id,
+          group: grp,
+          lLeg: lLeg,
+          rLeg: rLeg,
+          x: x,
+          z: z,
+          homeX: ZOMBIE_ISLAND.x,
+          homeZ: ZOMBIE_ISLAND.z,
+          yaw: Math.random() * Math.PI * 2,
+          hp: 3,
+          alive: true,
+          walkPhase: Math.random() * 10
+        };
+      }
+
+      [
+        { x: ZOMBIE_ISLAND.x - 6.5, z: ZOMBIE_ISLAND.z - 5.5 },
+        { x: ZOMBIE_ISLAND.x + 6.8, z: ZOMBIE_ISLAND.z - 4.0 },
+        { x: ZOMBIE_ISLAND.x - 5.0, z: ZOMBIE_ISLAND.z + 7.2 },
+        { x: ZOMBIE_ISLAND.x + 6.0, z: ZOMBIE_ISLAND.z + 6.5 }
+      ].forEach(function (zDef, idx) {
+        zombies.push(createZombie(zDef.x, zDef.z, 'zombie-' + (idx + 1)));
+      });
+
+      function spawnParticles(x, y, z, colorHex, count) {
+        const geo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+        const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.7, flatShading: true });
+        for (let i = 0; i < count; i++) {
+          const m = new THREE.Mesh(geo, mat);
+          m.position.set(x, y, z);
+          m.castShadow = true;
+          scene.add(m);
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 1.8 + Math.random() * 3.4;
+          particles.push({
+            mesh: m,
+            vx: Math.cos(ang) * spd,
+            vy: 2.5 + Math.random() * 3.8,
+            vz: Math.sin(ang) * spd,
+            rotSpeed: (Math.random() - 0.5) * 12,
+            life: 0.65 + Math.random() * 0.35
+          });
+        }
+      }
+
+      function checkZombieIslandCleared() {
+        if (!zombieRodChest || zombieRodChest.spawned) return;
+        const anyAlive = zombies.some(function (z) {
+          return z.alive;
+        });
+        if (!anyAlive) {
+          zombieRodChest.spawned = true;
+          zombieRodChest.group.visible = true;
+          spawnParticles(zombieRodChest.x, zombieRodChest.group.position.y + 0.9, zombieRodChest.z, 0x10b981, 18);
+          showToast('Zombiler temizlendi, Olta sandığı çıktı');
+        }
+      }
+
+      function spawnRawMeatDrop(x, y, z) {
+        const grp = new THREE.Group();
+        grp.position.set(x, y + 0.22, z);
+
+        const meat = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.24, 0),
+          new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.55, flatShading: true })
+        );
+        meat.castShadow = true;
+        grp.add(meat);
+
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.32, 0.46, 20),
+          new THREE.MeshBasicMaterial({ color: 0xfda4af, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = -0.18;
+        grp.add(ring);
+
+        scene.add(grp);
+        meatDrops.push({
+          x: x,
+          z: z,
+          group: grp,
+          meat: meat,
+          phase: Math.random() * 6
+        });
+      }
+
+      // =========================================================================
+      // 9. CRAFTED STRUCTURES: KAMP ATEŞİ, TEKNE & KULÜBE (WIDE DOORWAY + LIGHT)
+      // =========================================================================
+      const placedCampfires = [];
+      const placedCabins = [];
+      let playerBoat = null;
+
+      function placeCampfire() {
+        const px = gameState.playerPos.x + Math.sin(gameState.playerYaw) * 1.85;
+        const pz = gameState.playerPos.z + Math.cos(gameState.playerYaw) * 1.85;
+        const info = getGroundInfo(px, pz);
+        if (!info) {
+          showToast('Kamp ateşi için karaya geç', true);
+          return false;
+        }
+
+        const grp = new THREE.Group();
+        grp.position.set(px, info.height, pz);
+
+        const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, flatShading: true });
+        const logMat = new THREE.MeshStandardMaterial({ color: 0x5c2d0c, roughness: 0.9, flatShading: true });
+        const outerFlameMat = new THREE.MeshBasicMaterial({ color: 0xff6a00 });
+        const innerFlameMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), stoneMat);
+          stone.position.set(Math.cos(a) * 0.72, 0.14, Math.sin(a) * 0.72);
+          stone.scale.set(1.1, 0.75, 1.1);
+          stone.castShadow = true;
+          grp.add(stone);
+        }
+
+        for (let l = 0; l < 3; l++) {
+          const log = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.05, 6), logMat);
+          log.rotation.z = Math.PI * 0.42;
+          log.rotation.y = (l / 3) * Math.PI;
+          log.position.y = 0.22;
+          log.castShadow = true;
+          grp.add(log);
+        }
+
+        const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 8), outerFlameMat);
+        outerFlame.position.y = 0.62;
+        grp.add(outerFlame);
+
+        const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.65, 8), innerFlameMat);
+        innerFlame.position.y = 0.56;
+        grp.add(innerFlame);
+
+        const light = new THREE.PointLight(0xff8c24, 2.8, 16, 1.5);
+        light.position.y = 1.15;
+        grp.add(light);
+
+        scene.add(grp);
+        placedCampfires.push({
+          x: px,
+          z: pz,
+          radius: 0.85,
+          outerFlame: outerFlame,
+          innerFlame: innerFlame,
+          light: light,
+          phase: Math.random() * 6
+        });
+        return true;
+      }
+
+      function createBoatObject(x, z, yaw) {
+        const boatGroup = new THREE.Group();
+        boatGroup.position.set(x, getWaterLevelAt(x, z), z);
+        boatGroup.rotation.y = yaw;
+
+        const hullMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.82, flatShading: true });
+        const trimMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.72, flatShading: true });
+        const sailMat = new THREE.MeshStandardMaterial({
+          color: 0xfef9c3,
+          roughness: 0.65,
+          side: THREE.DoubleSide
+        });
+
+        const baseHull = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.42, 3.6), hullMat);
+        baseHull.position.y = 0.22;
+        baseHull.castShadow = true;
+        baseHull.receiveShadow = true;
+        boatGroup.add(baseHull);
+
+        const bow = new THREE.Mesh(new THREE.ConeGeometry(1.22, 1.35, 4), hullMat);
+        bow.rotation.x = Math.PI * 0.5;
+        bow.rotation.y = Math.PI * 0.25;
+        bow.scale.set(1.0, 1.0, 0.36);
+        bow.position.set(0, 0.22, 2.25);
+        bow.castShadow = true;
+        boatGroup.add(bow);
+
+        const stern = new THREE.Mesh(new THREE.ConeGeometry(1.18, 1.15, 4), trimMat);
+        stern.rotation.x = -Math.PI * 0.5;
+        stern.rotation.y = Math.PI * 0.25;
+        stern.scale.set(1.0, 1.0, 0.36);
+        stern.position.set(0, 0.22, -2.15);
+        stern.castShadow = true;
+        boatGroup.add(stern);
+
+        const benchMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.78 });
+        [-0.75, 0.55].forEach(function (bz) {
+          const bench = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.1, 0.36), benchMat);
+          bench.position.set(0, 0.46, bz);
+          bench.castShadow = true;
+          boatGroup.add(bench);
+        });
+
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.75, 8), trimMat);
+        mast.position.set(0, 1.65, 0.15);
+        mast.castShadow = true;
+        boatGroup.add(mast);
+
+        const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.75), sailMat);
+        sail.position.set(0, 1.85, 0.24);
+        sail.castShadow = true;
+        boatGroup.add(sail);
+
+        scene.add(boatGroup);
+        return {
+          group: boatGroup,
+          sail: sail,
+          x: x,
+          z: z,
+          yaw: yaw,
+          phase: Math.random() * 6
+        };
+      }
+
+      function findWaterSpotNearPlayer() {
+        const px = gameState.playerPos.x;
+        const pz = gameState.playerPos.z;
+        const baseAng = gameState.playerYaw;
+
+        for (let step = 0; step < 36; step++) {
+          const offsetAng = (step % 2 === 0 ? 1 : -1) * Math.floor((step + 1) / 2) * 0.22;
+          const ang = baseAng + offsetAng;
+          for (let dist = 2.4; dist <= 16.5; dist += 0.9) {
+            const tx = px + Math.sin(ang) * dist;
+            const tz = pz + Math.cos(ang) * dist;
+            if (isOpenWaterForBoat(tx, tz)) {
+              return { x: tx, z: tz, yaw: ang };
+            }
+          }
+        }
+        return null;
+      }
+
+      function placeBoat() {
+        const spot = findWaterSpotNearPlayer();
+        if (!spot) {
+          showToast('Denize yakın bir kıyıya geç', true);
+          return false;
+        }
+
+        if (playerBoat) {
+          scene.remove(playerBoat.group);
+          playerBoat = null;
+        }
+
+        playerBoat = createBoatObject(spot.x, spot.z, spot.yaw);
+        gameState.boatYaw = spot.yaw;
+        gameState.boatSpeed = 0;
+        return true;
+      }
+
+      function placeCabin() {
+        const px = gameState.playerPos.x + Math.sin(gameState.playerYaw) * 5.6;
+        const pz = gameState.playerPos.z + Math.cos(gameState.playerYaw) * 5.6;
+        const info = getGroundInfo(px, pz);
+        if (!info || info.surface === 'bridge') {
+          showToast('Kulübe için adada düz bir alan seç', true);
+          return false;
+        }
+
+        const halfW = 3.7;
+        const halfD = 3.7;
+        const wallH = 2.75;
+        const wallT = 0.18;
+        const doorHalfW = 1.5; // Wide 3.0m open doorway for smooth entry and exit
+        const doorH = 2.35;
+        const yaw = gameState.playerYaw;
+
+        const cabinGroup = new THREE.Group();
+        cabinGroup.position.set(px, info.height, pz);
+        cabinGroup.rotation.y = yaw;
+
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85, flatShading: true });
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.78, flatShading: true });
+        const trimMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85, flatShading: true });
+        const roofMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.72, flatShading: true });
+
+        const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2.14, 0.12, halfD * 2.14), floorMat);
+        floorMesh.position.y = 0.04;
+        floorMesh.receiveShadow = true;
+        floorMesh.castShadow = true;
+        cabinGroup.add(floorMesh);
+
+        const backWall = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, wallH, wallT), wallMat);
+        backWall.position.set(0, wallH * 0.5 + 0.08, -halfD);
+        backWall.castShadow = true;
+        backWall.receiveShadow = true;
+        cabinGroup.add(backWall);
+
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, wallH, halfD * 2), wallMat);
+        leftWall.position.set(-halfW, wallH * 0.5 + 0.08, 0);
+        leftWall.castShadow = true;
+        leftWall.receiveShadow = true;
+        cabinGroup.add(leftWall);
+
+        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, wallH, halfD * 2), wallMat);
+        rightWall.position.set(halfW, wallH * 0.5 + 0.08, 0);
+        rightWall.castShadow = true;
+        rightWall.receiveShadow = true;
+        cabinGroup.add(rightWall);
+
+        const sideSegW = Math.max(0.5, halfW - doorHalfW);
+        const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(sideSegW, wallH, wallT), wallMat);
+        frontLeft.position.set(-(doorHalfW + sideSegW * 0.5), wallH * 0.5 + 0.08, halfD);
+        frontLeft.castShadow = true;
+        frontLeft.receiveShadow = true;
+        cabinGroup.add(frontLeft);
+
+        const frontRight = new THREE.Mesh(new THREE.BoxGeometry(sideSegW, wallH, wallT), wallMat);
+        frontRight.position.set(doorHalfW + sideSegW * 0.5, wallH * 0.5 + 0.08, halfD);
+        frontRight.castShadow = true;
+        frontRight.receiveShadow = true;
+        cabinGroup.add(frontRight);
+
+        const lintelH = Math.max(0.28, wallH - doorH);
+        const frontLintel = new THREE.Mesh(new THREE.BoxGeometry(doorHalfW * 2 + 0.04, lintelH, wallT), trimMat);
+        frontLintel.position.set(0, doorH + lintelH * 0.5 + 0.08, halfD);
+        frontLintel.castShadow = true;
+        cabinGroup.add(frontLintel);
+
+        const roofSpan = Math.hypot(halfW + 0.65, 1.65);
+        const roofAngle = Math.atan2(1.65, halfW + 0.65);
+
+        const roofLeft = new THREE.Mesh(new THREE.BoxGeometry(roofSpan, 0.16, halfD * 2.26), roofMat);
+        roofLeft.position.set(-(halfW + 0.5) * 0.5, wallH + 0.85, 0);
+        roofLeft.rotation.z = roofAngle;
+        roofLeft.castShadow = true;
+        cabinGroup.add(roofLeft);
+
+        const roofRight = new THREE.Mesh(new THREE.BoxGeometry(roofSpan, 0.16, halfD * 2.26), roofMat);
+        roofRight.position.set((halfW + 0.5) * 0.5, wallH + 0.85, 0);
+        roofRight.rotation.z = -roofAngle;
+        roofRight.castShadow = true;
+        cabinGroup.add(roofRight);
+
+        // Interior warm lamp & point light
+        const warmBulb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.22, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0xfde047 })
+        );
+        warmBulb.position.set(0, wallH - 0.18, 0);
+        cabinGroup.add(warmBulb);
+
+        const cabinLight = new THREE.PointLight(0xffb347, 3.2, 16, 1.4);
+        cabinLight.position.set(0, wallH - 0.35, 0);
+        cabinGroup.add(cabinLight);
+
+        scene.add(cabinGroup);
+        placedCabins.push({
+          x: px,
+          z: pz,
+          yaw: yaw,
+          halfW: halfW,
+          halfD: halfD,
+          doorHalfW: doorHalfW,
+          light: cabinLight
+        });
+        return true;
+      }
+
+      function craftItem(type) {
+        audioSys.ensure();
+        const cost = CRAFT_COSTS[type];
+        if (gameState.woodCount < cost) {
+          showToast('Yeterli odun yok', true);
+          return;
+        }
+
+        if (type === 'spear') {
+          gameState.woodCount -= cost;
+          gameState.hasSpear = true;
+          gameState.activeHandItem = 'spear';
+          syncHandVisuals();
+          audioSys.playCraft();
+          toggleCraftModal(false);
+          updateHUDAndCraft();
+          showToast('Mızrak yapıldı');
+        } else if (type === 'campfire') {
+          if (placeCampfire()) {
+            gameState.woodCount -= cost;
+            audioSys.playCraft();
+            toggleCraftModal(false);
+            updateHUDAndCraft();
+            showToast('Kamp ateşi yapıldı');
+          }
+        } else if (type === 'boat') {
+          if (placeBoat()) {
+            gameState.woodCount -= cost;
+            audioSys.playCraft();
+            toggleCraftModal(false);
+            updateHUDAndCraft();
+            showToast('Tekne yapıldı');
+          }
+        } else if (type === 'cabin') {
+          if (placeCabin()) {
+            gameState.woodCount -= cost;
+            audioSys.playCraft();
+            toggleCraftModal(false);
+            updateHUDAndCraft();
+            showToast('Kulübe yapıldı, geniş kapıdan girebilirsin');
+          }
+        }
+      }
+
+      // =========================================================================
+      // 10. MOVEMENT, WIDE DOORWAY COLLISIONS, SHELTER, CHESTS, COOKING & COMBAT
+      // =========================================================================
+      function toCabinLocal(wx, wz, cab) {
+        const dx = wx - cab.x;
+        const dz = wz - cab.z;
+        const cosY = Math.cos(-cab.yaw);
+        const sinY = Math.sin(-cab.yaw);
+        return {
+          lx: dx * cosY - dz * sinY,
+          lz: dx * sinY + dz * cosY
+        };
+      }
+
+      function isPlayerInsideAnyCabin(wx, wz) {
+        const pad = 0.2;
+        for (let i = 0; i < placedCabins.length; i++) {
+          const cab = placedCabins[i];
+          const loc = toCabinLocal(wx, wz, cab);
+          if (Math.abs(loc.lx) <= cab.halfW - pad && Math.abs(loc.lz) <= cab.halfD - pad) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function isPlayerNearLitCampfire(wx, wz) {
+        for (let i = 0; i < placedCampfires.length; i++) {
+          const cf = placedCampfires[i];
+          if (Math.hypot(wx - cf.x, wz - cf.z) <= 4.2) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function hitsCabinWall(nx, nz) {
+        const r = 0.16;
+        const wallHalfT = 0.09 + r;
+        for (let i = 0; i < placedCabins.length; i++) {
+          const cab = placedCabins[i];
+          const loc = toCabinLocal(nx, nz, cab);
+
+          // Back wall
+          if (Math.abs(loc.lz - (-cab.halfD)) < wallHalfT && Math.abs(loc.lx) <= cab.halfW + r) {
+            return true;
+          }
+          // Left wall
+          if (Math.abs(loc.lx - (-cab.halfW)) < wallHalfT && Math.abs(loc.lz) <= cab.halfD + r) {
+            return true;
+          }
+          // Right wall
+          if (Math.abs(loc.lx - cab.halfW) < wallHalfT && Math.abs(loc.lz) <= cab.halfD + r) {
+            return true;
+          }
+          // Front wall except wide open doorway
+          if (Math.abs(loc.lz - cab.halfD) < wallHalfT && Math.abs(loc.lx) <= cab.halfW + r) {
+            if (Math.abs(loc.lx) > cab.doorHalfW - 0.08) {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      function canStandAt(nx, nz) {
+        const info = getGroundInfo(nx, nz);
+        if (!info) return false;
+
+        if (hitsCabinWall(nx, nz)) return false;
+
+        for (let i = 0; i < palmTrees.length; i++) {
+          const t = palmTrees[i];
+          if (t.chopped && t.fallProgress > 0.6) continue;
+          if (Math.hypot(nx - t.x, nz - t.z) < t.radius + 0.42) return false;
+        }
+
+        for (let b = 0; b < boulders.length; b++) {
+          const bl = boulders[b];
+          if (Math.hypot(nx - bl.x, nz - bl.z) < bl.radius + 0.4) return false;
+        }
+
+        for (let k = 0; k < islandChests.length; k++) {
+          const chs = islandChests[k];
+          if (!chs.spawned || chs.opened) continue;
+          if (Math.hypot(nx - chs.x, nz - chs.z) < chs.radius + 0.35) return false;
+        }
+
+        for (let f = 0; f < placedCampfires.length; f++) {
+          const cf = placedCampfires[f];
+          if (Math.hypot(nx - cf.x, nz - cf.z) < cf.radius + 0.35) return false;
+        }
+
+        return true;
+      }
+
+      function handleFrozenDeath() {
+        if (gameState.frozenDead) return;
+        gameState.frozenDead = true;
+        gameState.craftOpen = false;
+        craftModal.classList.add('hidden');
+        freezeModal.classList.remove('hidden');
+      }
+
+      function respawnAfterFreeze() {
+        freezeModal.classList.add('hidden');
+        gameState.frozenDead = false;
+        gameState.cold = 0;
+        gameState.hunger = Math.max(gameState.hunger, 75);
+        gameState.inBoat = false;
+        gameState.boatSpeed = 0;
+
+        if (placedCabins.length > 0) {
+          const cab = placedCabins[0];
+          const g = getGroundInfo(cab.x, cab.z);
+          gameState.playerPos.set(cab.x, g ? g.height : 1.4, cab.z);
+        } else {
+          const g1 = getGroundInfo(0, 4.5);
+          gameState.playerPos.set(0, g1 ? g1.height : 1.4, 4.5);
+        }
+        gameState.playerVelY = 0;
+        gameState.isGrounded = true;
+        playerRoot.position.copy(gameState.playerPos);
+        updateHUDAndCraft();
+        showToast('Yeniden doğdun');
+      }
+
+      function boardOrExitBoat() {
+        if (!playerBoat) return;
+
+        if (!gameState.inBoat) {
+          gameState.inBoat = true;
+          gameState.boatSpeed = 0;
+          gameState.boatYaw = gameState.playerYaw;
+          audioSys.playPickup();
+          updateHUDAndCraft();
+          showToast('Tekneye bindin');
+        } else {
+          const sideOffsets = [
+            Math.PI * 0.5,
+            -Math.PI * 0.5,
+            0,
+            Math.PI,
+            Math.PI * 0.25,
+            -Math.PI * 0.25,
+            Math.PI * 0.75,
+            -Math.PI * 0.75
+          ];
+          for (let s = 0; s < sideOffsets.length; s++) {
+            const ang = gameState.boatYaw + sideOffsets[s];
+            for (let dist = 1.9; dist <= 5.4; dist += 0.55) {
+              const ex = playerBoat.x + Math.sin(ang) * dist;
+              const ez = playerBoat.z + Math.cos(ang) * dist;
+              const g = getGroundInfo(ex, ez);
+              if (g && canStandAt(ex, ez)) {
+                gameState.inBoat = false;
+                gameState.boatSpeed = 0;
+                gameState.playerPos.set(ex, g.height + 0.08, ez);
+                gameState.playerVelY = 0;
+                gameState.isGrounded = true;
+                playerRoot.position.copy(gameState.playerPos);
+                audioSys.playPickup();
+                updateHUDAndCraft();
+                showToast('Karaya çıktın');
+                return;
+              }
+            }
+          }
+          showToast('Kıyıya daha yakın yanaş', true);
+        }
+      }
+
+      function openChest(chs) {
+        if (!chs || !chs.spawned || chs.opened) return;
+        chs.opened = true;
+        chs.lidPivot.rotation.x = -1.25;
+        chs.beaconOrb.visible = false;
+        chs.pole.visible = false;
+
+        const out = chs.outcome;
+        if (out === 'wood50') {
+          gameState.woodCount += 50;
+          audioSys.playChestOpen(false);
+          spawnParticles(chs.x, chs.group.position.y + 1.0, chs.z, 0x22c55e, 14);
+          showToast('Sandıktan +50 Odun çıktı');
+        } else if (out === 'advancedAxe') {
+          gameState.hasAdvancedAxe = true;
+          gameState.activeHandItem = 'advancedAxe';
+          syncHandVisuals();
+          audioSys.playChestOpen(false);
+          spawnParticles(chs.x, chs.group.position.y + 1.0, chs.z, 0x38bdf8, 14);
+          showToast('Sandıktan Gelişmiş Balta çıktı');
+        } else if (out === 'wood25') {
+          gameState.woodCount += 25;
+          audioSys.playChestOpen(false);
+          spawnParticles(chs.x, chs.group.position.y + 1.0, chs.z, 0xfacc15, 12);
+          showToast('Sandıktan +25 Odun çıktı');
+        } else if (out === 'poison') {
+          gameState.hunger = Math.min(gameState.hunger, 25);
+          audioSys.playChestOpen(true);
+          spawnParticles(chs.x, chs.group.position.y + 1.0, chs.z, 0xa855f7, 14);
+          showToast('Zehir çıktı, açlık 25 oldu', true);
+        } else if (out === 'fishingRod') {
+          gameState.hasFishingRod = true;
+          gameState.activeHandItem = 'fishingRod';
+          syncHandVisuals();
+          audioSys.playChestOpen(false);
+          spawnParticles(chs.x, chs.group.position.y + 1.0, chs.z, 0x10b981, 16);
+          showToast('Sandıktan Olta çıktı');
+        }
+
+        updateHUDAndCraft();
+      }
+
+      function cookRawMeatAtCampfire() {
+        if (gameState.rawMeat <= 0) return false;
+        gameState.rawMeat -= 1;
+        gameState.cookedMeat += 1;
+        audioSys.playCook();
+        const cf = gameState.nearbyCampfire;
+        if (cf) {
+          spawnParticles(cf.x, gameState.playerPos.y + 0.6, cf.z, 0xfbbf24, 10);
+        }
+        updateHUDAndCraft();
+        showToast('Çiğ tavuk pişti');
+        return true;
+      }
+
+      function eatCookedMeat() {
+        if (gameState.cookedMeat <= 0) return false;
+        gameState.cookedMeat -= 1;
+        gameState.hunger = Math.min(gameState.maxHunger, gameState.hunger + COOKED_HUNGER_RESTORE);
+        audioSys.playEat();
+        updateHUDAndCraft();
+        showToast(`Pişmiş tavuk yendi (+${COOKED_HUNGER_RESTORE}% Açlık)`);
+        return true;
+      }
+
+      function tryInteract() {
+        if (!gameState.started || gameState.craftOpen || gameState.frozenDead) return;
+        audioSys.ensure();
+
+        if (gameState.inBoat || (playerBoat && gameState.nearbyBoat)) {
+          boardOrExitBoat();
+          return;
+        }
+
+        if (gameState.nearbyChest && gameState.nearbyChest.spawned && !gameState.nearbyChest.opened) {
+          openChest(gameState.nearbyChest);
+          return;
+        }
+
+        if (gameState.nearbyMeatDrop) {
+          const idx = meatDrops.indexOf(gameState.nearbyMeatDrop);
+          if (idx !== -1) {
+            const drop = meatDrops[idx];
+            scene.remove(drop.group);
+            meatDrops.splice(idx, 1);
+            gameState.rawMeat += 1;
+            gameState.nearbyMeatDrop = null;
+            audioSys.playPickup();
+            updateHUDAndCraft();
+            showToast('Çiğ tavuk alındı');
+          }
+          return;
+        }
+
+        if (gameState.nearbyCampfire && gameState.rawMeat > 0) {
+          cookRawMeatAtCampfire();
+          return;
+        }
+
+        if (gameState.nearbyAxe && !gameState.nearbyAxe.collected) {
+          const ax = gameState.nearbyAxe;
+          ax.collected = true;
+          ax.group.visible = false;
+
+          gameState.axesCollected += 1;
+          gameState.hasAxe = true;
+          gameState.activeHandItem = 'axe';
+          syncHandVisuals();
+
+          audioSys.playPickup();
+          spawnParticles(ax.group.position.x, ax.group.position.y + 0.3, ax.group.position.z, 0xfacc15, 10);
+          updateHUDAndCraft();
+          showToast(`Balta alındı (${gameState.axesCollected}/2)`);
+          return;
+        }
+
+        if (gameState.cookedMeat > 0 && gameState.hunger < gameState.maxHunger) {
+          eatCookedMeat();
+          return;
+        }
+
+        cycleSwitchableTool(false);
+      }
+
+      function tryJump() {
+        if (!gameState.started || gameState.craftOpen || gameState.inBoat || gameState.frozenDead) return;
+        audioSys.ensure();
+        if (gameState.isGrounded) {
+          gameState.playerVelY = gameState.jumpSpeed;
+          gameState.isGrounded = false;
+          audioSys.playJump();
+        }
+      }
+
+      function trySwing() {
+        if (!gameState.started || gameState.craftOpen || gameState.frozenDead) return;
+        audioSys.ensure();
+
+        if (gameState.inBoat) {
+          boardOrExitBoat();
+          return;
+        }
+
+        if (gameState.nearbyZombie && gameState.nearbyZombie.alive) {
+          const dx = gameState.nearbyZombie.x - gameState.playerPos.x;
+          const dz = gameState.nearbyZombie.z - gameState.playerPos.z;
+          gameState.playerYaw = Math.atan2(dx, dz);
+        } else if (gameState.nearbyChicken && gameState.nearbyChicken.alive) {
+          const dx = gameState.nearbyChicken.x - gameState.playerPos.x;
+          const dz = gameState.nearbyChicken.z - gameState.playerPos.z;
+          gameState.playerYaw = Math.atan2(dx, dz);
+        } else if (gameState.nearbyTree && !gameState.nearbyTree.chopped) {
+          const dx = gameState.nearbyTree.x - gameState.playerPos.x;
+          const dz = gameState.nearbyTree.z - gameState.playerPos.z;
+          gameState.playerYaw = Math.atan2(dx, dz);
+        }
+
+        gameState.swingTimer = gameState.swingDuration;
+        gameState.hasHitDuringSwing = false;
+      }
+
+      function applySwingImpact() {
+        if (gameState.hasHitDuringSwing) return;
+        gameState.hasHitDuringSwing = true;
+
+        // 1. Zombies on Zombie Island
+        let targetZombie = null;
+        let bestZombieDist = 3.45;
+        for (let z = 0; z < zombies.length; z++) {
+          const zb = zombies[z];
+          if (!zb.alive) continue;
+          const d = Math.hypot(zb.x - gameState.playerPos.x, zb.z - gameState.playerPos.z);
+          if (d <= bestZombieDist) {
+            bestZombieDist = d;
+            targetZombie = zb;
+          }
+        }
+
+        if (targetZombie) {
+          const zDmg = gameState.activeHandItem === 'spear' ? 2 : gameState.activeHandItem === 'advancedAxe' ? 2 : 1;
+          targetZombie.hp -= zDmg;
+          spawnParticles(targetZombie.x, targetZombie.group.position.y + 1.1, targetZombie.z, 0x65a30d, 10);
+          if (targetZombie.hp <= 0) {
+            targetZombie.hp = 0;
+            targetZombie.alive = false;
+            targetZombie.group.visible = false;
+            audioSys.playChop(true);
+            checkZombieIslandCleared();
+          } else {
+            audioSys.playChop(false);
+          }
+          return;
+        }
+
+        // 2. Chickens (Spear-Only Kill)
+        let targetChicken = null;
+        let bestChickenDist = 3.15;
+        for (let c = 0; c < chickens.length; c++) {
+          const ch = chickens[c];
+          if (!ch.alive) continue;
+          const d = Math.hypot(ch.x - gameState.playerPos.x, ch.z - gameState.playerPos.z);
+          if (d <= bestChickenDist) {
+            bestChickenDist = d;
+            targetChicken = ch;
+          }
+        }
+
+        if (targetChicken) {
+          if (gameState.activeHandItem === 'spear') {
+            targetChicken.alive = false;
+            targetChicken.respawnTimer = 25.0;
+            targetChicken.group.visible = false;
+            audioSys.playChop(true);
+            spawnParticles(targetChicken.x, targetChicken.group.position.y + 0.35, targetChicken.z, 0xf8fafc, 10);
+            spawnRawMeatDrop(targetChicken.x, targetChicken.group.position.y, targetChicken.z);
+            showToast('Tavuk avlandı, çiğ tavuk düştü');
+          } else {
+            audioSys.playChop(false);
+            showToast('Tavuğu sadece mızrakla kesebilirsin', true);
+          }
+          return;
+        }
+
+        // 3. Palm Trees (Axe or Advanced Axe ONLY)
+        const canChopWithCurrentTool =
+          gameState.activeHandItem === 'axe' || gameState.activeHandItem === 'advancedAxe';
+
+        if (!canChopWithCurrentTool) {
+          if (gameState.activeHandItem === 'spear') {
+            showToast('Mızrakla ağaç kırılmaz, balta seç', true);
+          } else if (!gameState.hasAxe && !gameState.hasAdvancedAxe) {
+            showToast('Önce yerdeki baltayı al', true);
+          } else {
+            showToast('Ağaç kırmak için balta seç', true);
+          }
+          return;
+        }
+
+        const reach = 3.1;
+        let targetTree = null;
+        let bestTreeDist = reach;
+
+        for (let i = 0; i < palmTrees.length; i++) {
+          const t = palmTrees[i];
+          if (t.chopped) continue;
+          const d = Math.hypot(t.x - gameState.playerPos.x, t.z - gameState.playerPos.z);
+          if (d <= bestTreeDist) {
+            bestTreeDist = d;
+            targetTree = t;
+          }
+        }
+
+        if (!targetTree) {
+          audioSys.playChop(false);
+          return;
+        }
+
+        let dmg = gameState.axesCollected >= 2 ? 2 : 1;
+        if (gameState.activeHandItem === 'advancedAxe') {
+          dmg = 3;
+        }
+
+        targetTree.hp -= dmg;
+        targetTree.shakeTimer = 0.22;
+
+        spawnParticles(targetTree.x, targetTree.baseY + 1.4, targetTree.z, 0x92400e, 7);
+        spawnParticles(targetTree.x, targetTree.baseY + 2.7, targetTree.z, 0x22c55e, 5);
+
+        if (targetTree.hp <= 0) {
+          targetTree.hp = 0;
+          targetTree.chopped = true;
+          targetTree.fallProgress = 0.01;
+          targetTree.fallDirX = Math.sin(gameState.playerYaw);
+          targetTree.fallDirZ = Math.cos(gameState.playerYaw);
+          targetTree.regrowTimer = REGROW_DURATION;
+
+          let gained = gameState.axesCollected >= 2 ? 5 : 4;
+          if (gameState.activeHandItem === 'advancedAxe') {
+            gained = 8;
+          }
+          gameState.woodCount += gained;
+          audioSys.playChop(true);
+          updateHUDAndCraft();
+        } else {
+          audioSys.playChop(false);
+        }
+      }
+
+      function refreshPrompt() {
+        let nearAxe = null;
+        let minAxeD = 2.35;
+        for (let i = 0; i < groundAxes.length; i++) {
+          const ax = groundAxes[i];
+          if (ax.collected) continue;
+          const d = Math.hypot(ax.group.position.x - gameState.playerPos.x, ax.group.position.z - gameState.playerPos.z);
+          if (d < minAxeD) {
+            minAxeD = d;
+            nearAxe = ax;
+          }
+        }
+        gameState.nearbyAxe = nearAxe;
+
+        let nearChest = null;
+        let minChestD = 2.95;
+        for (let k = 0; k < islandChests.length; k++) {
+          const chs = islandChests[k];
+          if (!chs.spawned || chs.opened) continue;
+          const d = Math.hypot(chs.x - gameState.playerPos.x, chs.z - gameState.playerPos.z);
+          if (d < minChestD) {
+            minChestD = d;
+            nearChest = chs;
+          }
+        }
+        gameState.nearbyChest = nearChest;
+
+        let nearMeatDrop = null;
+        let minDropD = 2.3;
+        for (let m = 0; m < meatDrops.length; m++) {
+          const md = meatDrops[m];
+          const d = Math.hypot(md.x - gameState.playerPos.x, md.z - gameState.playerPos.z);
+          if (d < minDropD) {
+            minDropD = d;
+            nearMeatDrop = md;
+          }
+        }
+        gameState.nearbyMeatDrop = nearMeatDrop;
+
+        let nearCampfire = null;
+        let minFireD = 2.8;
+        for (let f = 0; f < placedCampfires.length; f++) {
+          const cf = placedCampfires[f];
+          const d = Math.hypot(cf.x - gameState.playerPos.x, cf.z - gameState.playerPos.z);
+          if (d < minFireD) {
+            minFireD = d;
+            nearCampfire = cf;
+          }
+        }
+        gameState.nearbyCampfire = nearCampfire;
+
+        let nearZombie = null;
+        let minZombieD = 3.45;
+        for (let z = 0; z < zombies.length; z++) {
+          const zb = zombies[z];
+          if (!zb.alive) continue;
+          const d = Math.hypot(zb.x - gameState.playerPos.x, zb.z - gameState.playerPos.z);
+          if (d < minZombieD) {
+            minZombieD = d;
+            nearZombie = zb;
+          }
+        }
+        gameState.nearbyZombie = nearZombie;
+
+        let nearChicken = null;
+        let minChickenD = 3.15;
+        for (let c = 0; c < chickens.length; c++) {
+          const ch = chickens[c];
+          if (!ch.alive) continue;
+          const d = Math.hypot(ch.x - gameState.playerPos.x, ch.z - gameState.playerPos.z);
+          if (d < minChickenD) {
+            minChickenD = d;
+            nearChicken = ch;
+          }
+        }
+        gameState.nearbyChicken = nearChicken;
+
+        let nearTree = null;
+        let minTreeD = 3.2;
+        for (let i = 0; i < palmTrees.length; i++) {
+          const tr = palmTrees[i];
+          if (tr.chopped) continue;
+          const d = Math.hypot(tr.x - gameState.playerPos.x, tr.z - gameState.playerPos.z);
+          if (d < minTreeD) {
+            minTreeD = d;
+            nearTree = tr;
+          }
+        }
+        gameState.nearbyTree = nearTree;
+
+        let nearBoat = false;
+        if (!gameState.inBoat && playerBoat) {
+          const bd = Math.hypot(playerBoat.x - gameState.playerPos.x, playerBoat.z - gameState.playerPos.z);
+          if (bd < 3.6) nearBoat = true;
+        }
+        gameState.nearbyBoat = nearBoat;
+
+        function setBadge(icon, text, styleClass, pulse) {
+          promptIcon.textContent = icon;
+          promptText.textContent = text;
+          promptBadge.className =
+            `opacity-100 translate-y-0 transition-all duration-150 ${styleClass} backdrop-blur-md px-4 py-1.5 rounded-full text-xs font-extrabold shadow-xl flex items-center gap-2`;
+          if (pulse) {
+            btnInteract.classList.add('pulse-ready');
+            btnInteract.classList.remove('opacity-75');
+          } else {
+            btnInteract.classList.remove('pulse-ready');
+            btnInteract.classList.add('opacity-75');
+          }
+        }
+
+        if (gameState.inBoat) {
+          setBadge('⛵', 'Tekneden İn (AL)', 'bg-cyan-950/92 text-cyan-100 border border-cyan-300', true);
+        } else if (nearBoat) {
+          setBadge('⛵', 'Tekneye Bin (AL)', 'bg-cyan-950/92 text-cyan-100 border border-cyan-300', true);
+        } else if (nearChest) {
+          setBadge('📦', 'Sandık Aç (AL)', 'bg-amber-950/92 text-amber-200 border border-amber-300', true);
+        } else if (nearMeatDrop) {
+          setBadge('🍗', 'Çiğ Tavuk Al (AL)', 'bg-rose-950/92 text-rose-100 border border-rose-300', true);
+        } else if (nearCampfire && gameState.rawMeat > 0) {
+          setBadge('🔥', 'Tavuğu Pişir (AL)', 'bg-orange-950/92 text-amber-200 border border-amber-300', true);
+        } else if (nearAxe) {
+          setBadge('🪓', `${nearAxe.label} (AL)`, 'bg-slate-900/90 text-amber-200 border border-amber-300', true);
+        } else if (gameState.cookedMeat > 0 && gameState.hunger < gameState.maxHunger) {
+          setBadge('🍖', 'Pişmiş Tavuk Ye (AL)', 'bg-lime-950/92 text-lime-200 border border-lime-300', true);
+        } else if (nearZombie) {
+          setBadge('🧟', `Zombi (${nearZombie.hp}/3)`, 'bg-lime-950/92 text-lime-200 border border-lime-300', false);
+        } else if (nearChicken) {
+          setBadge(
+            '🐔',
+            gameState.activeHandItem === 'spear' ? 'Mızrakla Vur' : 'Sadece Mızrakla Kesilir',
+            'bg-slate-900/88 text-amber-100 border border-amber-300/60',
+            false
+          );
+        } else if (nearTree && (gameState.activeHandItem === 'axe' || gameState.activeHandItem === 'advancedAxe')) {
+          setBadge('🌴', `Palmiye (${nearTree.hp}/${nearTree.maxHp})`, 'bg-slate-900/85 text-emerald-200 border border-emerald-300/60', false);
+        } else {
+          promptBadge.className =
+            'opacity-0 translate-y-2 transition-all duration-150 bg-slate-900/88 backdrop-blur-md text-amber-100 border border-amber-300/60 px-4 py-1.5 rounded-full text-xs font-extrabold shadow-xl flex items-center gap-2';
+          btnInteract.classList.remove('pulse-ready');
+          btnInteract.classList.add('opacity-75');
+        }
+      }
+
+      // =========================================================================
+      // 11. INPUT HANDLERS (NON-BLOCKING START, ROOMS, CRAFT, DEĞİŞTİR, CONTROLS)
+      // =========================================================================
+      function refreshModeUI() {
+        if (gameState.coopMode) {
+          btnModeToggle.textContent = '2 Kişilik';
+          btnModeToggle.className =
+            'px-3.5 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs transition';
+          modeHintText.textContent = 'P1: WASD+Boşluk/J/E • P2: Ok+Shift/Enter//';
+          coopOptions.classList.remove('hidden');
+        } else {
+          btnModeToggle.textContent = '1 Kişilik';
+          btnModeToggle.className =
+            'px-3.5 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs transition';
+          modeHintText.textContent = 'WASD / Ok + Boşluk / J / E';
+          coopOptions.classList.add('hidden');
+        }
+        btnP2Assist.textContent = gameState.p2FollowAssist ? 'Takip: Açık' : 'Takip: Kapalı';
+      }
+
+      btnModeToggle.addEventListener('click', function () {
+        gameState.coopMode = !gameState.coopMode;
+        refreshModeUI();
+        syncCoopState();
+      });
+
+      btnP2Assist.addEventListener('click', function () {
+        gameState.p2FollowAssist = !gameState.p2FollowAssist;
+        refreshModeUI();
+      });
+
+      btnRoomCreate.addEventListener('click', function () {
+        roomNet.createRoom();
+      });
+
+      btnRoomConnect.addEventListener('click', function () {
+        roomNet.connectToCode(roomCodeInput ? roomCodeInput.value : '', false);
+      });
+
+      if (btnCopyCode) {
+        btnCopyCode.addEventListener('click', function () {
+          const code = createdCodeValue ? createdCodeValue.textContent.trim() : '';
+          if (!code || code === '----') return;
+          try {
+            if (roomCodeInput) {
+              roomCodeInput.value = code;
+              roomCodeInput.select();
+              document.execCommand('copy');
+            }
+            showToast(`Kod kopyalandı: ${code}`);
+          } catch (_) {
+            showToast(`Kod: ${code}`);
+          }
+        });
+      }
+
+      let startingNow = false;
+      function startGameNow() {
+        if (gameState.started || startingNow) return;
+        startingNow = true;
+
+        try {
+          const raw = (playerNameInput && playerNameInput.value ? playerNameInput.value : '').trim();
+          gameState.playerName = raw.length > 0 ? raw : 'Kaşif';
+          updateNameTag(gameState.playerName);
+
+          const raw2 = (player2NameInput && player2NameInput.value ? player2NameInput.value : '').trim();
+          gameState.p2Name = raw2.length > 0 ? raw2 : '2. Oyuncu';
+          updateP2NameTag(gameState.p2Name);
+
+          syncCoopState();
+        } catch (_) {}
+
+        try {
+          audioSys.startOceanAmbience();
+        } catch (_) {}
+
+        try {
+          updateHUDAndCraft();
+        } catch (_) {}
+
+        gameState.started = true;
+        if (startScreen) startScreen.classList.add('hidden');
+        if (gameHud) gameHud.classList.remove('hidden');
+        if (gameControls) gameControls.classList.remove('hidden');
+
+        try {
+          showToast(`Hoş geldin, ${gameState.playerName}`);
+        } catch (_) {}
+      }
+
+      btnStartGame.addEventListener('click', function (e) {
+        e.preventDefault();
+        startGameNow();
+      });
+
+      btnStartGame.addEventListener(
+        'touchend',
+        function (e) {
+          e.preventDefault();
+          startGameNow();
+        },
+        { passive: false }
+      );
+
+      playerNameInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          startGameNow();
+        }
+      });
+
+      btnSoundToggle.addEventListener('click', function () {
+        audioSys.toggleMute();
+      });
+
+      btnCraftToggle.addEventListener('click', function () {
+        toggleCraftModal();
+      });
+
+      btnCloseCraft.addEventListener('click', function () {
+        toggleCraftModal(false);
+      });
+
+      btnCraftSpear.addEventListener('click', function () {
+        craftItem('spear');
+      });
+
+      btnCraftCampfire.addEventListener('click', function () {
+        craftItem('campfire');
+      });
+
+      btnCraftBoat.addEventListener('click', function () {
+        craftItem('boat');
+      });
+
+      btnCraftCabin.addEventListener('click', function () {
+        craftItem('cabin');
+      });
+
+      btnRespawnFreeze.addEventListener('click', function () {
+        respawnAfterFreeze();
+      });
+
+      btnSwitchTool.addEventListener('click', function () {
+        cycleSwitchableTool(false);
+      });
+
+      btnJump.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        tryJump();
+      });
+
+      btnInteract.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        tryInteract();
+      });
+
+      btnAttack.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        trySwing();
+      });
+
+      window.addEventListener('keydown', function (e) {
+        if (!gameState.started) {
+          const activeTag = document.activeElement ? document.activeElement.tagName : '';
+          if ((e.code === 'Enter' || e.code === 'Space') && activeTag !== 'INPUT') {
+            e.preventDefault();
+            startGameNow();
+          }
+          return;
+        }
+        if (e.code === 'KeyC') {
+          toggleCraftModal();
+          return;
+        }
+        if (gameState.craftOpen || gameState.frozenDead) return;
+
+        if (e.code === 'KeyQ') {
+          cycleSwitchableTool(false);
+          return;
+        }
+
+        // Player 1 WASD
+        if (e.code === 'KeyW') gameState.keys.forward = true;
+        else if (e.code === 'KeyS') gameState.keys.backward = true;
+        else if (e.code === 'KeyA') gameState.keys.left = true;
+        else if (e.code === 'KeyD') gameState.keys.right = true;
+
+        // Player 2 Arrow keys & actions in 2-player mode (or Arrow fallback in 1-player mode)
+        if (gameState.coopMode) {
+          if (e.code === 'ArrowUp') {
+            e.preventDefault();
+            gameState.p2Keys.forward = true;
+          } else if (e.code === 'ArrowDown') {
+            e.preventDefault();
+            gameState.p2Keys.backward = true;
+          } else if (e.code === 'ArrowLeft') {
+            e.preventDefault();
+            gameState.p2Keys.left = true;
+          } else if (e.code === 'ArrowRight') {
+            e.preventDefault();
+            gameState.p2Keys.right = true;
+          } else if (e.code === 'ShiftRight' || e.code === 'Enter') {
+            e.preventDefault();
+            gameState.p2SwingTimer = gameState.swingDuration;
+            gameState.p2HasHit = false;
+          } else if (e.code === 'Slash' && gameState.p2Grounded && !gameState.inBoat) {
+            e.preventDefault();
+            gameState.p2VelY = gameState.jumpSpeed;
+            gameState.p2Grounded = false;
+          }
+        } else {
+          if (e.code === 'ArrowUp') gameState.keys.forward = true;
+          else if (e.code === 'ArrowDown') gameState.keys.backward = true;
+          else if (e.code === 'ArrowLeft') gameState.keys.left = true;
+          else if (e.code === 'ArrowRight') gameState.keys.right = true;
+        }
+
+        if (e.code === 'Space') {
+          e.preventDefault();
+          tryJump();
+        } else if (e.code === 'KeyE') {
+          tryInteract();
+        } else if (e.code === 'KeyF' || e.code === 'KeyJ') {
+          trySwing();
+        }
+      });
+
+      window.addEventListener('keyup', function (e) {
+        if (e.code === 'KeyW') gameState.keys.forward = false;
+        else if (e.code === 'KeyS') gameState.keys.backward = false;
+        else if (e.code === 'KeyA') gameState.keys.left = false;
+        else if (e.code === 'KeyD') gameState.keys.right = false;
+
+        if (e.code === 'ArrowUp') {
+          gameState.p2Keys.forward = false;
+          gameState.keys.forward = false;
+        } else if (e.code === 'ArrowDown') {
+          gameState.p2Keys.backward = false;
+          gameState.keys.backward = false;
+        } else if (e.code === 'ArrowLeft') {
+          gameState.p2Keys.left = false;
+          gameState.keys.left = false;
+        } else if (e.code === 'ArrowRight') {
+          gameState.p2Keys.right = false;
+          gameState.keys.right = false;
+        }
+      });
+
+      const joyMaxR = 35;
+      function setJoystick(cx, cy) {
+        const rect = joystickBase.getBoundingClientRect();
+        let dx = cx - (rect.left + rect.width * 0.5);
+        let dy = cy - (rect.top + rect.height * 0.5);
+        const dist = Math.hypot(dx, dy);
+        if (dist > joyMaxR) {
+          dx = (dx / dist) * joyMaxR;
+          dy = (dy / dist) * joyMaxR;
+        }
+        joystickKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+        gameState.joystickVec.x = dx / joyMaxR;
+        gameState.joystickVec.y = dy / joyMaxR;
+      }
+
+      function clearJoystick() {
+        gameState.joystickActive = false;
+        gameState.joystickTouchId = null;
+        gameState.joystickVec.x = 0;
+        gameState.joystickVec.y = 0;
+        joystickKnob.style.transform = 'translate(0px, 0px)';
+      }
+
+      joystickBase.addEventListener(
+        'touchstart',
+        function (e) {
+          e.preventDefault();
+          const t = e.changedTouches[0];
+          if (!t) return;
+          gameState.joystickActive = true;
+          gameState.joystickTouchId = t.identifier;
+          setJoystick(t.clientX, t.clientY);
+        },
+        { passive: false }
+      );
+
+      canvas.addEventListener(
+        'touchstart',
+        function (e) {
+          if (!gameState.started || gameState.craftOpen) return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (!gameState.orbitTouchActive && t.identifier !== gameState.joystickTouchId) {
+              gameState.orbitTouchActive = true;
+              gameState.orbitTouchId = t.identifier;
+              gameState.lastOrbitPos.x = t.clientX;
+              gameState.lastOrbitPos.y = t.clientY;
+              break;
+            }
+          }
+        },
+        { passive: false }
+      );
+
+      canvas.addEventListener('mousedown', function (e) {
+        if (!gameState.started || gameState.craftOpen) return;
+        if (e.button === 0 || e.button === 2) {
+          gameState.isMouseOrbiting = true;
+          gameState.lastMousePos.x = e.clientX;
+          gameState.lastMousePos.y = e.clientY;
+        }
+      });
+
+      canvas.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+      });
+
+      window.addEventListener('mousemove', function (e) {
+        if (!gameState.isMouseOrbiting) return;
+        const dx = e.clientX - gameState.lastMousePos.x;
+        const dy = e.clientY - gameState.lastMousePos.y;
+        gameState.lastMousePos.x = e.clientX;
+        gameState.lastMousePos.y = e.clientY;
+
+        gameState.camYaw -= dx * 0.0065;
+        gameState.camPitch = THREE.MathUtils.clamp(gameState.camPitch + dy * 0.005, 0.16, 1.15);
+      });
+
+      window.addEventListener('mouseup', function () {
+        gameState.isMouseOrbiting = false;
+      });
+
+      window.addEventListener(
+        'touchmove',
+        function (e) {
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (gameState.joystickActive && t.identifier === gameState.joystickTouchId) {
+              e.preventDefault();
+              setJoystick(t.clientX, t.clientY);
+            } else if (gameState.orbitTouchActive && t.identifier === gameState.orbitTouchId) {
+              e.preventDefault();
+              const dx = t.clientX - gameState.lastOrbitPos.x;
+              const dy = t.clientY - gameState.lastOrbitPos.y;
+              gameState.lastOrbitPos.x = t.clientX;
+              gameState.lastOrbitPos.y = t.clientY;
+
+              gameState.camYaw -= dx * 0.0082;
+              gameState.camPitch = THREE.MathUtils.clamp(gameState.camPitch + dy * 0.0062, 0.16, 1.15);
+            }
+          }
+        },
+        { passive: false }
+      );
+
+      window.addEventListener('touchend', function (e) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (gameState.joystickActive && t.identifier === gameState.joystickTouchId) {
+            clearJoystick();
+          }
+          if (gameState.orbitTouchActive && t.identifier === gameState.orbitTouchId) {
+            gameState.orbitTouchActive = false;
+            gameState.orbitTouchId = null;
+          }
+        }
+      });
+
+      window.addEventListener('touchcancel', function () {
+        clearJoystick();
+        gameState.orbitTouchActive = false;
+        gameState.orbitTouchId = null;
+      });
+
+      window.addEventListener('resize', function () {
+        try {
+          const w = Math.max(1, window.innerWidth);
+          const h = Math.max(1, window.innerHeight);
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+        } catch (_) {}
+      });
+
+      // =========================================================================
+      // 12. MAIN SIMULATION & RENDER LOOP
+      // =========================================================================
+      let lastNow = performance.now();
+      let hudSyncAccum = 0;
+
+      function updateWorld(dt) {
+        simTime += dt;
+
+        // 5-Minute smooth Day-Night Cycle
+        gameState.cycleTime = (gameState.cycleTime + dt) % DAY_NIGHT_CYCLE_DURATION;
+        const cycleNorm = gameState.cycleTime / DAY_NIGHT_CYCLE_DURATION;
+        const dayFactor = 0.5 - 0.5 * Math.cos(cycleNorm * Math.PI * 2);
+        gameState.isNight = cycleNorm >= 0.65 && cycleNorm <= 0.94;
+
+        const cSkyDay = new THREE.Color(0x67d2f5);
+        const cSkyDusk = new THREE.Color(0xf97316);
+        const cSkyNight = new THREE.Color(0x091326);
+        const skyColor = new THREE.Color();
+
+        if (cycleNorm < 0.55) {
+          skyColor.copy(cSkyDay);
+        } else if (cycleNorm < 0.68) {
+          skyColor.lerpColors(cSkyDay, cSkyDusk, (cycleNorm - 0.55) / 0.13);
+        } else if (cycleNorm < 0.76) {
+          skyColor.lerpColors(cSkyDusk, cSkyNight, (cycleNorm - 0.68) / 0.08);
+        } else if (cycleNorm < 0.90) {
+          skyColor.copy(cSkyNight);
+        } else if (cycleNorm < 0.96) {
+          skyColor.lerpColors(cSkyNight, cSkyDusk, (cycleNorm - 0.90) / 0.06);
+        } else {
+          skyColor.lerpColors(cSkyDusk, cSkyDay, (cycleNorm - 0.96) / 0.04);
+        }
+
+        scene.background.copy(skyColor);
+        scene.fog.color.copy(skyColor);
+        sunLight.intensity = THREE.MathUtils.lerp(0.18, 1.45, dayFactor);
+        hemiLight.intensity = THREE.MathUtils.lerp(0.28, 1.08, dayFactor);
+
+        const sunAngle = cycleNorm * Math.PI * 2 - Math.PI * 0.5;
+        sunLight.position.set(
+          gameState.playerPos.x + Math.cos(sunAngle) * 48,
+          Math.max(-18, Math.sin(sunAngle) * 52),
+          gameState.playerPos.z + 24
+        );
+
+        // Cabin shelter, campfire warmth, slowed hunger & night cold/freezing survival
+        gameState.insideCabin =
+          isPlayerInsideAnyCabin(gameState.playerPos.x, gameState.playerPos.z) ||
+          (gameState.coopMode && isPlayerInsideAnyCabin(gameState.p2Pos.x, gameState.p2Pos.z));
+        gameState.nearWarmCampfire =
+          isPlayerNearLitCampfire(gameState.playerPos.x, gameState.playerPos.z) ||
+          (gameState.coopMode && isPlayerNearLitCampfire(gameState.p2Pos.x, gameState.p2Pos.z));
+
+        if (gameState.started && !gameState.craftOpen && !gameState.frozenDead) {
+          if (gameState.hunger > 0) {
+            gameState.hunger = Math.max(0, gameState.hunger - HUNGER_DRAIN_PER_SEC * dt);
+          }
+
+          if (gameState.insideCabin || gameState.nearWarmCampfire) {
+            gameState.cold = Math.max(0, gameState.cold - WARMTH_RECOVERY_PER_SEC * dt);
+          } else if (gameState.isNight) {
+            gameState.cold = Math.min(gameState.maxCold, gameState.cold + NIGHT_COLD_GAIN_PER_SEC * dt);
+            if (gameState.cold >= gameState.maxCold) {
+              handleFrozenDeath();
+            }
+          } else {
+            gameState.cold = Math.max(0, gameState.cold - WARMTH_RECOVERY_PER_SEC * 0.7 * dt);
+          }
+
+          hudSyncAccum += dt;
+          if (hudSyncAccum >= 0.25) {
+            hudSyncAccum = 0;
+            updateHUDAndCraft();
+          }
+        }
+
+        // Animated ocean waves
+        const colAttr = oceanGeo.attributes.color;
+        for (let i = 0; i < oceanPosAttr.count; i++) {
+          const vx = oceanPosAttr.getX(i);
+          const vz = oceanPosAttr.getZ(i);
+          const w1 = Math.sin(vx * 0.12 + simTime * 1.65) * 0.17;
+          const w2 = Math.cos(vz * 0.14 + simTime * 1.35) * 0.14;
+          const w3 = Math.sin((vx + vz) * 0.075 + simTime * 2.1) * 0.08;
+          const waveH = w1 + w2 + w3;
+          oceanPosAttr.setY(i, oceanBaseY[i] + waveH);
+
+          const crestT = THREE.MathUtils.clamp((waveH + 0.12) / 0.42, 0, 1);
+          tmpWaterCol.lerpColors(cWaterBase, cWaterCrest, Math.pow(crestT, 2.2) * 0.65);
+          colAttr.setXYZ(i, tmpWaterCol.r, tmpWaterCol.g, tmpWaterCol.b);
+        }
+        oceanPosAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
+
+        // Swaying grass blades
+        for (let i = 0; i < grassList.length; i++) {
+          const g = grassList[i];
+          const sway = Math.sin(simTime * 2.2 + g.phase) * 0.15;
+          dummyObj.position.set(g.x, g.y, g.z);
+          dummyObj.rotation.set(sway, g.rotY, sway * 0.5);
+          dummyObj.scale.setScalar(g.scale);
+          dummyObj.updateMatrix();
+          grassInstanced.setMatrixAt(i, dummyObj.matrix);
+        }
+        grassInstanced.instanceMatrix.needsUpdate = true;
+
+        // 15-second palm tree fall & regrowth
+        for (let i = 0; i < palmTrees.length; i++) {
+          const t = palmTrees[i];
+          if (t.shakeTimer > 0) {
+            t.shakeTimer = Math.max(0, t.shakeTimer - dt);
+            t.pivot.rotation.z = Math.sin(t.shakeTimer * 55) * 0.08;
+          } else if (!t.chopped) {
+            t.pivot.rotation.z = THREE.MathUtils.lerp(t.pivot.rotation.z, 0, dt * 10);
+          }
+
+          if (t.chopped) {
+            if (t.fallProgress < 1) {
+              t.fallProgress = Math.min(1, t.fallProgress + dt * 2.3);
+              const eased = t.fallProgress * t.fallProgress;
+              const angle = eased * (Math.PI * 0.48);
+              t.pivot.rotation.x = t.fallDirZ * angle;
+              t.pivot.rotation.z = -t.fallDirX * angle;
+              t.pivot.position.y = -eased * 0.22;
+            } else {
+              t.regrowTimer -= dt;
+              if (t.regrowTimer <= 0) {
+                t.chopped = false;
+                t.fallProgress = 0;
+                t.hp = t.maxHp;
+                t.pivot.rotation.set(0, 0, 0);
+                t.pivot.position.set(0, 0, 0);
+                t.pivot.scale.setScalar(0.15);
+              }
+            }
+          } else if (t.pivot.scale.x < 0.999) {
+            const nextScale = THREE.MathUtils.lerp(t.pivot.scale.x, 1, Math.min(1, dt * 4.5));
+            t.pivot.scale.setScalar(nextScale);
+          }
+        }
+
+        // Ground axes
+        for (let i = 0; i < groundAxes.length; i++) {
+          const ax = groundAxes[i];
+          if (ax.collected) continue;
+          ax.visual.position.y = Math.sin(simTime * 3.0 + ax.phase) * 0.12;
+          ax.visual.rotation.y += dt * 1.35;
+          const p = 1 + Math.sin(simTime * 3.6 + ax.phase) * 0.12;
+          ax.ring.scale.set(p, p, 1);
+        }
+
+        // Chest beacons
+        for (let k = 0; k < islandChests.length; k++) {
+          const chs = islandChests[k];
+          if (chs.spawned && !chs.opened && chs.beaconOrb.visible) {
+            chs.beaconOrb.position.y = 6.05 + Math.sin(simTime * 3.0 + chs.phase) * 0.42;
+            chs.beaconOrb.rotation.y += dt * 2.1;
+          }
+        }
+
+        // Raw meat drops
+        for (let m = 0; m < meatDrops.length; m++) {
+          const md = meatDrops[m];
+          md.meat.position.y = 0.22 + Math.sin(simTime * 3.2 + md.phase) * 0.08;
+          md.meat.rotation.y += dt * 1.8;
+        }
+
+        // Roaming chickens
+        for (let c = 0; c < chickens.length; c++) {
+          const ch = chickens[c];
+          if (!ch.alive) {
+            ch.respawnTimer -= dt;
+            if (ch.respawnTimer <= 0) {
+              ch.alive = true;
+              ch.x = ch.homeX + (Math.random() - 0.5) * 4;
+              ch.z = ch.homeZ + (Math.random() - 0.5) * 4;
+              const info = getGroundInfo(ch.x, ch.z);
+              ch.group.position.set(ch.x, info ? info.height : 1.2, ch.z);
+              ch.group.visible = true;
+            }
+            continue;
+          }
+
+          ch.wanderTimer -= dt;
+          if (ch.wanderTimer <= 0) {
+            ch.moving = !ch.moving;
+            ch.wanderTimer = ch.moving ? 1.0 + Math.random() * 1.6 : 0.8 + Math.random() * 1.5;
+            if (ch.moving) {
+              const toHomeX = ch.homeX - ch.x;
+              const toHomeZ = ch.homeZ - ch.z;
+              const homeDist = Math.hypot(toHomeX, toHomeZ);
+              if (homeDist > ch.homeRadius) {
+                ch.yaw = Math.atan2(toHomeX, toHomeZ) + (Math.random() - 0.5) * 0.5;
+              } else {
+                ch.yaw = Math.random() * Math.PI * 2;
+              }
+            }
+          }
+
+          if (ch.moving) {
+            const spd = 2.1;
+            const nx = ch.x + Math.sin(ch.yaw) * spd * dt;
+            const nz = ch.z + Math.cos(ch.yaw) * spd * dt;
+            const info = getGroundInfo(nx, nz);
+            if (info && info.surface !== 'bridge') {
+              ch.x = nx;
+              ch.z = nz;
+              ch.group.position.set(ch.x, info.height, ch.z);
+            } else {
+              ch.yaw += Math.PI * 0.75;
+            }
+            ch.walkPhase += dt * 14;
+            ch.lLeg.rotation.x = Math.sin(ch.walkPhase) * 0.55;
+            ch.rLeg.rotation.x = -Math.sin(ch.walkPhase) * 0.55;
+          } else {
+            ch.lLeg.rotation.x = THREE.MathUtils.lerp(ch.lLeg.rotation.x, 0, dt * 10);
+            ch.rLeg.rotation.x = THREE.MathUtils.lerp(ch.rLeg.rotation.x, 0, dt * 10);
+          }
+          ch.group.rotation.y = ch.yaw;
+        }
+
+        // Roaming zombies on Zombie Island
+        for (let z = 0; z < zombies.length; z++) {
+          const zb = zombies[z];
+          if (!zb.alive) continue;
+
+          const distToPlayer = Math.hypot(gameState.playerPos.x - zb.x, gameState.playerPos.z - zb.z);
+          if (!gameState.inBoat && distToPlayer < 16.0) {
+            zb.yaw = Math.atan2(gameState.playerPos.x - zb.x, gameState.playerPos.z - zb.z);
+          } else {
+            const homeD = Math.hypot(zb.homeX - zb.x, zb.homeZ - zb.z);
+            if (homeD > ZOMBIE_ISLAND.radius * 0.65) {
+              zb.yaw = Math.atan2(zb.homeX - zb.x, zb.homeZ - zb.z);
+            } else {
+              zb.yaw += Math.sin(simTime * 0.7 + z) * dt * 0.9;
+            }
+          }
+
+          const zSpd = 2.55;
+          const znx = zb.x + Math.sin(zb.yaw) * zSpd * dt;
+          const znz = zb.z + Math.cos(zb.yaw) * zSpd * dt;
+          const zInfo = getGroundInfo(znx, znz);
+          if (zInfo && zInfo.islandIndex === ALL_ISLANDS.length) {
+            zb.x = znx;
+            zb.z = znz;
+            zb.group.position.set(zb.x, zInfo.height, zb.z);
+          }
+          zb.group.rotation.y = zb.yaw;
+          zb.walkPhase += dt * 8.5;
+          zb.lLeg.rotation.x = Math.sin(zb.walkPhase) * 0.45;
+          zb.rLeg.rotation.x = -Math.sin(zb.walkPhase) * 0.45;
+        }
+
+        // Campfires
+        for (let f = 0; f < placedCampfires.length; f++) {
+          const cf = placedCampfires[f];
+          const flick = Math.sin(simTime * 13 + cf.phase) * 0.12 + Math.cos(simTime * 21 + cf.phase) * 0.08;
+          cf.outerFlame.scale.set(1 + flick * 0.5, 1 + flick, 1 + flick * 0.5);
+          cf.innerFlame.scale.set(1 - flick * 0.4, 1 + flick * 1.2, 1 - flick * 0.4);
+          cf.light.intensity = 2.8 + flick * 1.7;
+        }
+
+        // Player 1 movement
+        let ix = gameState.joystickVec.x;
+        let iz = gameState.joystickVec.y;
+        if (gameState.started && !gameState.craftOpen && !gameState.frozenDead) {
+          if (gameState.keys.left) ix -= 1;
+          if (gameState.keys.right) ix += 1;
+          if (gameState.keys.forward) iz -= 1;
+          if (gameState.keys.backward) iz += 1;
+        } else {
+          ix = 0;
+          iz = 0;
+        }
+
+        const mag = Math.hypot(ix, iz);
+        let moving = false;
+
+        if (gameState.inBoat && playerBoat) {
+          if (mag > 0.08) {
+            moving = true;
+            const nx = ix / Math.max(1, mag);
+            const nz = iz / Math.max(1, mag);
+
+            const fwdX = -Math.sin(gameState.camYaw);
+            const fwdZ = -Math.cos(gameState.camYaw);
+            const rgtX = Math.cos(gameState.camYaw);
+            const rgtZ = -Math.sin(gameState.camYaw);
+
+            const wx = rgtX * nx - fwdX * nz;
+            const wz = rgtZ * nx - fwdZ * nz;
+            const wLen = Math.hypot(wx, wz) || 1;
+            const dx = wx / wLen;
+            const dz = wz / wLen;
+
+            const desiredYaw = Math.atan2(dx, dz);
+            let turnDiff = desiredYaw - gameState.boatYaw;
+            while (turnDiff > Math.PI) turnDiff -= Math.PI * 2;
+            while (turnDiff < -Math.PI) turnDiff += Math.PI * 2;
+            gameState.boatYaw += turnDiff * Math.min(1, dt * 4.2);
+
+            const targetSpd = 18.5 * Math.min(1, mag);
+            gameState.boatSpeed = THREE.MathUtils.lerp(gameState.boatSpeed, targetSpd, Math.min(1, dt * 3.5));
+          } else {
+            gameState.boatSpeed = THREE.MathUtils.lerp(gameState.boatSpeed, 0, Math.min(1, dt * 2.5));
+          }
+
+          const stepDist = gameState.boatSpeed * dt;
+          const nextBx = playerBoat.x + Math.sin(gameState.boatYaw) * stepDist;
+          const nextBz = playerBoat.z + Math.cos(gameState.boatYaw) * stepDist;
+
+          if (isOpenWaterForBoat(nextBx, nextBz)) {
+            playerBoat.x = nextBx;
+            playerBoat.z = nextBz;
+          } else {
+            gameState.boatSpeed *= -0.25;
+          }
+
+          const waterY = getWaterLevelAt(playerBoat.x, playerBoat.z);
+          const bobPitch = Math.sin(simTime * 2.4 + playerBoat.phase) * 0.045;
+          const bobRoll = Math.cos(simTime * 2.0 + playerBoat.phase) * 0.055;
+
+          playerBoat.group.position.set(playerBoat.x, waterY + Math.sin(simTime * 2.2) * 0.04, playerBoat.z);
+          playerBoat.group.rotation.set(bobPitch, gameState.boatYaw, bobRoll);
+          playerBoat.sail.rotation.y = Math.sin(simTime * 2.8) * 0.14;
+
+          gameState.playerYaw = gameState.boatYaw;
+          gameState.playerPos.set(playerBoat.x, playerBoat.group.position.y + 0.44, playerBoat.z);
+          playerRoot.position.copy(gameState.playerPos);
+          playerRoot.rotation.y = gameState.playerYaw;
+        } else {
+          if (playerBoat) {
+            const wy = getWaterLevelAt(playerBoat.x, playerBoat.z);
+            playerBoat.group.position.set(playerBoat.x, wy + Math.sin(simTime * 2.2 + playerBoat.phase) * 0.04, playerBoat.z);
+            playerBoat.group.rotation.set(
+              Math.sin(simTime * 2.3 + playerBoat.phase) * 0.04,
+              gameState.boatYaw,
+              Math.cos(simTime * 1.9 + playerBoat.phase) * 0.05
+            );
+          }
+
+          if (mag > 0.08) {
+            moving = true;
+            const nx = ix / Math.max(1, mag);
+            const nz = iz / Math.max(1, mag);
+
+            const fwdX = -Math.sin(gameState.camYaw);
+            const fwdZ = -Math.cos(gameState.camYaw);
+            const rgtX = Math.cos(gameState.camYaw);
+            const rgtZ = -Math.sin(gameState.camYaw);
+
+            const wx = rgtX * nx - fwdX * nz;
+            const wz = rgtZ * nx - fwdZ * nz;
+            const wLen = Math.hypot(wx, wz) || 1;
+            const dx = wx / wLen;
+            const dz = wz / wLen;
+
+            const spd = gameState.moveSpeed * Math.min(1, mag) * dt;
+            const candX = gameState.playerPos.x + dx * spd;
+            const candZ = gameState.playerPos.z + dz * spd;
+
+            if (canStandAt(candX, candZ)) {
+              gameState.playerPos.x = candX;
+              gameState.playerPos.z = candZ;
+            } else if (canStandAt(candX, gameState.playerPos.z)) {
+              gameState.playerPos.x = candX;
+            } else if (canStandAt(gameState.playerPos.x, candZ)) {
+              gameState.playerPos.z = candZ;
+            }
+
+            const targetYaw = Math.atan2(dx, dz);
+            let diff = targetYaw - gameState.playerYaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            gameState.playerYaw += diff * Math.min(1, dt * 13);
+          }
+
+          const gInfo = getGroundInfo(gameState.playerPos.x, gameState.playerPos.z);
+          const floorY = gInfo ? gInfo.height : 0.0;
+
+          gameState.playerVelY -= gameState.gravity * dt;
+          gameState.playerPos.y += gameState.playerVelY * dt;
+
+          if (gameState.playerPos.y <= floorY) {
+            gameState.playerPos.y = floorY;
+            gameState.playerVelY = 0;
+            gameState.isGrounded = true;
+          }
+
+          playerRoot.position.copy(gameState.playerPos);
+          playerRoot.rotation.y = gameState.playerYaw;
+        }
+
+        roomNet.sendPlayerTransform(dt);
+
+        // Player 1 walk & swing animations
+        if (moving && gameState.isGrounded) {
+          gameState.walkCycle += dt * 11;
+          const sw = Math.sin(gameState.walkCycle) * 0.65;
+          leftLegPivot.rotation.x = sw;
+          rightLegPivot.rotation.x = -sw;
+          leftArmPivot.rotation.x = -sw * 0.65;
+          if (gameState.swingTimer <= 0) {
+            rightArmPivot.rotation.x = sw * 0.5;
+          }
+          torso.position.y = 1.18 + Math.abs(Math.cos(gameState.walkCycle)) * 0.05;
+        } else {
+          leftLegPivot.rotation.x = THREE.MathUtils.lerp(leftLegPivot.rotation.x, 0, dt * 10);
+          rightLegPivot.rotation.x = THREE.MathUtils.lerp(rightLegPivot.rotation.x, 0, dt * 10);
+          leftArmPivot.rotation.x = THREE.MathUtils.lerp(leftArmPivot.rotation.x, 0, dt * 10);
+          if (gameState.swingTimer <= 0) {
+            rightArmPivot.rotation.x = THREE.MathUtils.lerp(rightArmPivot.rotation.x, 0, dt * 10);
+          }
+          torso.position.y = THREE.MathUtils.lerp(torso.position.y, 1.18, dt * 10);
+        }
+
+        if (gameState.swingTimer > 0) {
+          gameState.swingTimer = Math.max(0, gameState.swingTimer - dt);
+          const prog = 1 - gameState.swingTimer / gameState.swingDuration;
+          if (prog >= 0.45 && !gameState.hasHitDuringSwing) {
+            applySwingImpact();
+          }
+          rightArmPivot.rotation.x = -Math.sin(prog * Math.PI) * 1.45;
+        }
+
+        // Player 2 Co-op movement & spear swing
+        if (gameState.coopMode && gameState.started && !gameState.craftOpen && !gameState.frozenDead && !gameState.inBoat) {
+          let p2ix = 0;
+          let p2iz = 0;
+          if (gameState.p2Keys.left) p2ix -= 1;
+          if (gameState.p2Keys.right) p2ix += 1;
+          if (gameState.p2Keys.forward) p2iz -= 1;
+          if (gameState.p2Keys.backward) p2iz += 1;
+
+          let p2Moving = false;
+          if (Math.hypot(p2ix, p2iz) > 0.05) {
+            p2Moving = true;
+            const fwdX = -Math.sin(gameState.camYaw);
+            const fwdZ = -Math.cos(gameState.camYaw);
+            const rgtX = Math.cos(gameState.camYaw);
+            const rgtZ = -Math.sin(gameState.camYaw);
+            const wx = rgtX * p2ix - fwdX * p2iz;
+            const wz = rgtZ * p2ix - fwdZ * p2iz;
+            const wLen = Math.hypot(wx, wz) || 1;
+            const dx = wx / wLen;
+            const dz = wz / wLen;
+
+            const nx = gameState.p2Pos.x + dx * gameState.moveSpeed * dt;
+            const nz = gameState.p2Pos.z + dz * gameState.moveSpeed * dt;
+            if (canStandAt(nx, nz)) {
+              gameState.p2Pos.x = nx;
+              gameState.p2Pos.z = nz;
+            }
+            gameState.p2Yaw = Math.atan2(dx, dz);
+          } else if (gameState.p2FollowAssist) {
+            const targetX = gameState.playerPos.x - Math.sin(gameState.playerYaw) * 1.6 + 1.1;
+            const targetZ = gameState.playerPos.z - Math.cos(gameState.playerYaw) * 1.6 + 0.8;
+            const ddx = targetX - gameState.p2Pos.x;
+            const ddz = targetZ - gameState.p2Pos.z;
+            const distP2 = Math.hypot(ddx, ddz);
+            if (distP2 > 1.8) {
+              p2Moving = true;
+              const step = Math.min(distP2 - 1.3, gameState.moveSpeed * 0.88 * dt);
+              const nx = gameState.p2Pos.x + (ddx / distP2) * step;
+              const nz = gameState.p2Pos.z + (ddz / distP2) * step;
+              if (canStandAt(nx, nz)) {
+                gameState.p2Pos.x = nx;
+                gameState.p2Pos.z = nz;
+              }
+              gameState.p2Yaw = Math.atan2(ddx, ddz);
+            }
+          }
+
+          const p2g = getGroundInfo(gameState.p2Pos.x, gameState.p2Pos.z);
+          const p2Floor = p2g ? p2g.height : 0.0;
+          gameState.p2VelY -= gameState.gravity * dt;
+          gameState.p2Pos.y += gameState.p2VelY * dt;
+          if (gameState.p2Pos.y <= p2Floor) {
+            gameState.p2Pos.y = p2Floor;
+            gameState.p2VelY = 0;
+            gameState.p2Grounded = true;
+          }
+
+          p2Root.position.copy(gameState.p2Pos);
+          p2Root.rotation.y = gameState.p2Yaw;
+
+          if (p2Moving && gameState.p2Grounded) {
+            gameState.p2WalkCycle += dt * 11;
+            const p2sw = Math.sin(gameState.p2WalkCycle) * 0.65;
+            p2LeftLegPivot.rotation.x = p2sw;
+            p2RightLegPivot.rotation.x = -p2sw;
+            p2LeftArmPivot.rotation.x = -p2sw * 0.6;
+            if (gameState.p2SwingTimer <= 0) {
+              p2RightArmPivot.rotation.x = p2sw * 0.45;
+            }
+          } else {
+            p2LeftLegPivot.rotation.x = THREE.MathUtils.lerp(p2LeftLegPivot.rotation.x, 0, dt * 10);
+            p2RightLegPivot.rotation.x = THREE.MathUtils.lerp(p2RightLegPivot.rotation.x, 0, dt * 10);
+            p2LeftArmPivot.rotation.x = THREE.MathUtils.lerp(p2LeftArmPivot.rotation.x, 0, dt * 10);
+            if (gameState.p2SwingTimer <= 0) {
+              p2RightArmPivot.rotation.x = THREE.MathUtils.lerp(p2RightArmPivot.rotation.x, 0, dt * 10);
+            }
+          }
+
+          if (gameState.p2SwingTimer > 0) {
+            gameState.p2SwingTimer = Math.max(0, gameState.p2SwingTimer - dt);
+            const p2Prog = 1 - gameState.p2SwingTimer / gameState.swingDuration;
+            p2RightArmPivot.rotation.x = -Math.sin(p2Prog * Math.PI) * 1.45;
+            if (p2Prog >= 0.45 && !gameState.p2HasHit) {
+              gameState.p2HasHit = true;
+              for (let z = 0; z < zombies.length; z++) {
+                const zb = zombies[z];
+                if (!zb.alive) continue;
+                if (Math.hypot(zb.x - gameState.p2Pos.x, zb.z - gameState.p2Pos.z) <= 3.3) {
+                  zb.hp -= 2;
+                  spawnParticles(zb.x, zb.group.position.y + 1.1, zb.z, 0x65a30d, 8);
+                  if (zb.hp <= 0) {
+                    zb.hp = 0;
+                    zb.alive = false;
+                    zb.group.visible = false;
+                    checkZombieIslandCleared();
+                  }
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        // Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            scene.remove(p.mesh);
+            p.mesh.geometry.dispose();
+            p.mesh.material.dispose();
+            particles.splice(i, 1);
+            continue;
+          }
+          p.vy -= 11.5 * dt;
+          p.mesh.position.x += p.vx * dt;
+          p.mesh.position.y += p.vy * dt;
+          p.mesh.position.z += p.vz * dt;
+          if (p.mesh.position.y < 0.2) {
+            p.mesh.position.y = 0.2;
+            p.vy *= -0.35;
+          }
+          p.mesh.rotation.x += p.rotSpeed * dt;
+          p.mesh.rotation.y += p.rotSpeed * dt;
+          p.mesh.scale.setScalar(Math.max(0.05, p.life));
+        }
+
+        // Camera
+        if (!gameState.started) {
+          const orbit = simTime * 0.2;
+          camera.position.set(Math.sin(orbit) * 28, 15.5, 22.5 + Math.cos(orbit) * 28);
+          camera.lookAt(0, 1.5, 22.5);
+        } else {
+          const lookX = gameState.playerPos.x;
+          const lookY = gameState.playerPos.y + (gameState.inBoat ? 2.1 : 1.65);
+          const lookZ = gameState.playerPos.z;
+
+          const effectiveDist = gameState.inBoat ? gameState.camDistance + 3.4 : gameState.camDistance;
+          const hDist = Math.cos(gameState.camPitch) * effectiveDist;
+          const vDist = Math.sin(gameState.camPitch) * effectiveDist;
+          const desiredX = lookX + Math.sin(gameState.camYaw) * hDist;
+          const desiredY = Math.max(1.2, lookY + vDist);
+          const desiredZ = lookZ + Math.cos(gameState.camYaw) * hDist;
+
+          camera.position.x = THREE.MathUtils.lerp(camera.position.x, desiredX, Math.min(1, dt * 10));
+          camera.position.y = THREE.MathUtils.lerp(camera.position.y, desiredY, Math.min(1, dt * 10));
+          camera.position.z = THREE.MathUtils.lerp(camera.position.z, desiredZ, Math.min(1, dt * 10));
+          camera.lookAt(lookX, lookY, lookZ);
+
+          refreshPrompt();
+        }
+      }
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        try {
+          const currentNow = typeof now === 'number' ? now : performance.now();
+          const rawDt = (currentNow - lastNow) / 1000;
+          lastNow = currentNow;
+          const dt = THREE.MathUtils.clamp(rawDt, 0.001, 0.05);
+
+          updateWorld(dt);
+          renderer.render(scene, camera);
+        } catch (_) {}
+      }
+
+      if (startScreen) startScreen.classList.remove('hidden');
+      lastNow = performance.now();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
